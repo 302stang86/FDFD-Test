@@ -2248,6 +2248,7 @@ function initScene() {
   (function loop(now) {
     requestAnimationFrame(loop);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (exporting) return;
     stepPlayback(dt);
     controls.autoRotate = RS.turntable && !drag; controls.autoRotateSpeed = RS.speed * 2; controls.update(); tweenCam();
     updateOverlay();
@@ -3139,12 +3140,13 @@ function snapshot() {
   x.drawImage(src, 0, 0); overlayGroup.visible = hide;
   c.toBlob(bl => { download(bl, 'mannequin.png'); toast('Saved mannequin.png'); });
 }
-function buildAnimClips(forBot) {
+async function buildAnimClips(forBot) {
   const out = [], fps = 30, J = lastRes.J, used = new Set();
-  const bake = (c, name, action) => {
+  const bake = async (c, name, action) => {
     const n = Math.max(2, Math.round(c.dur * fps) + 1), times = [], q = BONES.map(() => []), pv = [];
     const playable = action ? { ...c, loop: botConfig.loops.includes(action) } : c;
     for (let i = 0; i < n; i++) {
+      if (i > 0 && i % 60 === 0) await new Promise(resolve => setTimeout(resolve, 0));
       const t = i * c.dur / (n - 1), ev = evalClip(playable, t);
       // Keep foot placement and vertical body motion. Arena physics drives movement along the ground.
       if (action) { ev.root[0] -= c.keys[0].root[0]; ev.root[2] -= c.keys[0].root[2]; }
@@ -3159,18 +3161,18 @@ function buildAnimClips(forBot) {
     used.add(name);
   };
   if (forBot) {
-    for (const action of Object.keys(botConfig.actions)) bake(assignedClip(action), 'FDFD_' + action, action);
+    for (const action of Object.keys(botConfig.actions)) await bake(assignedClip(action), 'FDFD_' + action, action);
   }
   for (const c of clips) {
     if (!c.keys.length) continue;
     const base = c.name.replace(/[^\w -]/g, '').trim() || 'Clip';
     let name = base, i = 2;
     while (used.has(name)) name = base + ' ' + i++;
-    bake(c, name);
+    await bake(c, name);
   }
   return out;
 }
-function exportGLB(mode = 'generic') {
+async function exportGLB(mode = 'generic') {
   if (exporting) return;
   const forBot = mode === 'test' || mode === 'apply';
   if (forBot && missingBotActions().length) { updateBotExportStatus(); return; }
@@ -3179,22 +3181,26 @@ function exportGLB(mode = 'generic') {
   playing = false;
   $('playBtn').textContent = 'Play';
   updateBotExportStatus();
-  rebuild(false);
+  const progress = document.createElement('div');
+  progress.setAttribute('role', 'status');
+  progress.style.cssText = 'position:fixed;inset:0;z-index:100;background:#100f22ad;display:grid;place-items:center;color:white;font-size:20px;text-align:center;padding:20px;pointer-events:none';
+  progress.textContent = 'Preparing character model…';
+  document.body.append(progress);
+
   const savedPose = clone(state.pose), savedRoot = state.root.slice(), savedStyle = RS.style, savedView = RS.view;
-  RS.style = 'realistic'; RS.view = 'shaded'; refreshMaterials();
-  let animations;
   const swapped = [];
-  const restore = () => {
-    swapped.forEach(([sm, g0, m0, eg, em]) => { sm.geometry = g0; sm.material = m0; eg.dispose(); em.dispose(); });
-    delete rigGroup.userData.fdfdBot;
-    RS.style = savedStyle; RS.view = savedView; refreshMaterials();
-    state.pose = savedPose; state.root = savedRoot; applyPoseNow();
-    exporting = false;
-    $('app').inert = false;
-    updateBotExportStatus();
-  };
+  let prepared = false;
+  const paintProgress = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
   try {
-    animations = buildAnimClips(forBot);
+    await paintProgress();
+    rebuild(false);
+    prepared = true;
+    RS.style = 'realistic';
+    RS.view = 'shaded';
+    refreshMaterials();
+    progress.textContent = 'Baking animation clips…';
+    await paintProgress();
+    const animations = await buildAnimClips(forBot);
     if (forBot) rigGroup.userData.fdfdBot = { version: 1, slot: botConfig.slot, personality: botPersonality, height: state.height };
     applyPoseToBones(bones, lastRes.J, restPose(), [0, 0, 0]);
     if (state.skinKind === 'skin') meshes.forEach(sm => { if (sm.userData.spec.kind === 'skin') {
@@ -3203,18 +3209,52 @@ function exportGLB(mode = 'generic') {
       swapped.push([sm, sm.geometry, sm.material, eg, em]); sm.geometry = eg; sm.material = em;
     } });
     rigGroup.updateMatrixWorld(true);
-    new THREE.GLTFExporter().parse(rigGroup, res => {
-      restore();
-      if (mode === 'apply') {
-        const error = window.frameElement?.fdfdSaveBot?.(res);
-        toast(typeof error !== 'string' ? 'Could not save the bot in Field Day.' : error || 'Saved. Return to Field Day and choose Play DEV Test Match.');
-      } else {
-        const filename = forBot ? 'fdfd-bunny-test.glb' : 'mannequin.glb';
-        download(new Blob([res], { type: 'model/gltf-binary' }), filename);
-        toast('Saved ' + filename);
+    progress.textContent = 'Packaging model and textures…';
+    await paintProgress();
+    const glb = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Packaging timed out. Try again.')), 45000);
+      try {
+        new THREE.GLTFExporter().parse(rigGroup, data => {
+          clearTimeout(timer);
+          if (data instanceof ArrayBuffer) resolve(data);
+          else reject(new Error('No GLB data was produced.'));
+        }, { binary: true, animations, onlyVisible: true });
+      } catch (error) {
+        clearTimeout(timer);
+        reject(error);
       }
-    }, { binary: true, animations, onlyVisible: true });
-  } catch (e) { restore(); toast('Export failed: ' + e.message); }
+    });
+    if (mode === 'apply') {
+      progress.textContent = 'Importing and saving the bot in Field Day…';
+      await paintProgress();
+      const error = window.frameElement?.fdfdSaveBot?.(glb);
+      if (typeof error !== 'string' || error) throw new Error(error || 'Could not save the bot in Field Day.');
+      toast('Saved. Return to Field Day and choose Play DEV Test Match.');
+    } else {
+      const filename = forBot ? 'fdfd-bunny-test.glb' : 'mannequin.glb';
+      download(new Blob([glb], { type: 'model/gltf-binary' }), filename);
+      toast('Saved ' + filename);
+    }
+  } catch (error) {
+    console.error(error);
+    toast('Character save failed: ' + error.message);
+  } finally {
+    try {
+      swapped.forEach(([sm, g0, m0, eg, em]) => { sm.geometry = g0; sm.material = m0; eg.dispose(); em.dispose(); });
+      delete rigGroup.userData.fdfdBot;
+      RS.style = savedStyle;
+      RS.view = savedView;
+      if (prepared) refreshMaterials();
+      state.pose = savedPose;
+      state.root = savedRoot;
+      applyPoseNow();
+    } finally {
+      progress.remove();
+      exporting = false;
+      $('app').inert = false;
+      updateBotExportStatus();
+    }
+  }
 }
 let recording = null;
 function startRecording() {
