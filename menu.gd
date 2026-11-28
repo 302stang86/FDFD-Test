@@ -52,7 +52,6 @@ var turntable: Node3D
 var showcase: Node3D
 var stage_name: Label
 var personality_label: Label
-var crouch_preview: CheckButton
 var summary: Label
 var display_font: FontVariation
 var saved_maps: Dictionary = {}
@@ -505,10 +504,6 @@ func build_stage() -> void:
 	caption_wrap.add_child(caption)
 	stage_name = heading(caption, "", 20, Color("#f5f7ff"))
 	stage_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	crouch_preview = CheckButton.new()
-	crouch_preview.text = "Crouch"
-	crouch_preview.toggled.connect(func(enabled: bool): showcase.set_crouching(enabled))
-	caption.add_child(crouch_preview)
 	var hint := heading(content, "Drag to rotate", 14, Color("#a6afdc"))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
@@ -518,7 +513,6 @@ func refresh_showcase() -> void:
 	showcase = CHARACTER_PREVIEW.new()
 	turntable.add_child(showcase)
 	showcase.setup(outfits.selected, false)
-	showcase.set_crouching(crouch_preview.button_pressed)
 	var profile := ROSTER.profile(outfits.selected)
 	stage_name.text = "%s · %s" % [outfits.text, profile[2]]
 	personality_label.text = profile[3]
