@@ -1,5 +1,6 @@
 extends Control
 
+const ROOM_LOBBY := preload("res://multiplayer_lobby.gd")
 const PAINT_BUTTON := preload("res://paint_swipe_button.gd")
 const STREET_PROPS := preload("res://street_props.gd")
 const MAP_EDITOR := preload("res://map_editor.gd")
@@ -23,6 +24,8 @@ const DESCRIPTIONS := ["Rapid fire · slow reload", "Slow fire · fast reload", 
 
 var home: VBoxContainer
 var account_button: Button
+var play_button: Button
+var lobby: ROOM_LOBBY
 var dev_button: Button
 var dev_bot: DEV_BOT
 var dev_bot_status := ""
@@ -181,7 +184,15 @@ func _ready() -> void:
 	select_rule(mode_picker, saved_option("mode", 0, 3))
 	select_rule(difficulty_picker, saved_option("difficulty", 1, 3))
 	select_rule(ruleset_picker, saved_option("ruleset", 0, 2))
-	var lobby := preload("res://multiplayer_lobby.gd").new()
+	lobby = ROOM_LOBBY.new()
+	lobby.selected_skin = func() -> int: return outfits.selected
+	lobby.match_ready.connect(play_online_match)
+	lobby.connection_lost.connect(func(message: String):
+		if is_instance_valid(arena) and arena.online_client != null and arena.outcome.is_empty():
+			arena.show_match_result(message))
+	lobby.room_changed.connect(func(open: bool):
+		if play_button != null:
+			play_button.disabled = open)
 	lobby.account_changed.connect(update_account_button)
 	drawer_views["Multiplayer"].add_child(lobby)
 	home = drawer_views["Settings"]
@@ -220,6 +231,7 @@ func _ready() -> void:
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var play := menu_button(dock_row, "PLAY MATCH", play_match, true)
+	play_button = play
 	play.add_theme_font_size_override("font_size", 24)
 	play.add_theme_font_override("font", display_font)
 	play.custom_minimum_size.y = 56
@@ -593,6 +605,22 @@ func play_match(replacement: DEV_BOT = null) -> void:
 	hide()
 	add_child(arena)
 
+func play_online_match(host: bool, opponent_skin: int) -> void:
+	if is_instance_valid(arena):
+		lobby.leave_match()
+		return
+	arena = ARENA.instantiate()
+	apply_aim_settings()
+	arena.online_client = JavaScriptBridge.get_interface("fieldDayRooms")
+	arena.online_host = host
+	arena.opponent_skin = opponent_skin
+	arena.marker_id = markers.selected
+	arena.map_id = 1
+	arena.mobile_mode = mobile_button.button_pressed
+	arena.menu_requested.connect(return_home)
+	hide()
+	add_child(arena)
+
 func open_cheats() -> void:
 	var dialog := AcceptDialog.new()
 	dialog.title = "Cheat mode"
@@ -787,6 +815,8 @@ func build_cheat_toggles(form: VBoxContainer) -> void:
 		form.add_child(toggle)
 
 func return_home() -> void:
+	if arena.online_client != null:
+		lobby.leave_match()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	arena.queue_free()
 	arena = null

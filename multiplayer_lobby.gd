@@ -1,6 +1,12 @@
 extends VBoxContainer
 
 signal account_changed(account_email: String)
+signal match_ready(host: bool, opponent_skin: int)
+signal connection_lost(message: String)
+signal room_changed(in_room: bool)
+
+const ROSTER := preload("res://character_roster.gd")
+const MODELS := preload("res://character_models.gd")
 
 const BROWSER_CLIENT := """
 
@@ -21,42 +27,158 @@ const BROWSER_CLIENT := """
       return { a, f, auth: a.getAuth(app), db: f.getFirestore(app) };
     });
   sdk.catch(() => {});
-  const state = { busy: false, status: 'Sign in to create or join a room.', email: '', code: '', mode: '', phase: '', guest: false };
+  const state = { busy: false, status: 'Sign in to create or join a room.', email: '', code: '', mode: '', phase: '', guest: false, host: false, mine: 0, other: -1, ready: false, otherReady: false, connected: false };
   let active = null;
   let unsubscribe = null;
   let expiryTimer = null;
-  const modes = ['coop', 'duel', 'ffa'];
+  let stopPeer = null;
+  let connectTimer = null;
+  let generation = 0;
+  let pc = null, channel = null, peer = null, signaling = false;
+  let pose = null, shots = [], won = false, peerLoaded = false;
+  const timed = (task, message, ms = 10000) => {
+    let timer;
+    return Promise.race([task, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+    })]).finally(() => clearTimeout(timer));
+  };
 
-  function watch(f, room, code, uid, host) {
-    active = { room, uid, host };
-    state.code = code;
-    state.guest = false;
+  function watch(f, room, code, uid, host, session, skin) {
+    const own = f.doc(room, 'signals', session, 'seats', host ? 'host' : 'guest');
+    const remote = f.doc(room, 'signals', session, 'seats', host ? 'guest' : 'host');
+    const seat = { f, room, uid, host, own, local: { skin, ready: false } };
+    active = seat;
+    Object.assign(state, { code, host, mine: skin, mode: 'duel', phase: 'waiting', status: host ? 'Waiting for player 2.' : 'Joining lobby…' });
     unsubscribe = f.onSnapshot(room, snapshot => {
-      if (!snapshot.exists()) {
-        reset('Room unavailable.');
-        return;
-      }
+      if (active !== seat) return;
+      if (!snapshot.exists()) { reset('Room unavailable.'); return; }
       const data = snapshot.data();
-      if ((host ? data.hostUid : data.guestUid) !== uid ||
+      if ((host ? data.hostUid : data.guestUid) !== uid || data.session !== session ||
           data.phase === 'closed' || data.expiresAt.toMillis() <= Date.now()) {
-        reset('Room closed or expired.');
-        return;
+        reset('Room closed or expired.'); return;
       }
       clearTimeout(expiryTimer);
       expiryTimer = setTimeout(() => reset('Room expired.'), Math.max(0, data.expiresAt.toMillis() - Date.now()));
-      state.mode = data.mode;
       state.phase = data.phase;
       state.guest = Boolean(data.guestUid);
-      state.status = state.guest ? 'Both players are in the room.' : 'Waiting for the second player.';
-    }, () => reset('Could not read the room. It may have expired.'));
+      if (!state.ready) state.status = state.guest ? 'Both players must press Go.' : 'Waiting for player 2.';
+    }, () => { if (active === seat) reset('Could not read the room. It may have expired.'); });
+    stopPeer = f.onSnapshot(remote, snapshot => {
+      if (!snapshot.exists() || active !== seat) return;
+      let update;
+      try { update = JSON.parse(snapshot.data().description); } catch { return; }
+      if (!update || typeof update !== 'object') return;
+      peer = update;
+      if (peer.left) { reset('The other player left the room.'); return; }
+      if (!Number.isInteger(peer.skin) || peer.skin < 0 || peer.skin > 12) return;
+      state.other = peer.skin;
+      state.otherReady = peer.ready === true;
+      connectIfReady();
+    }, () => { if (active === seat) reset('Could not read the other player. Check the Firebase room rules.'); });
+    return publish(seat);
+  }
+
+  function publish(seat) {
+    return timed(seat.f.setDoc(seat.own, {
+      description: JSON.stringify(seat.local), updatedAt: seat.f.serverTimestamp()
+    }), 'Firebase did not confirm the lobby update.');
   }
 
   function reset(status) {
+    generation++;
     clearTimeout(expiryTimer);
+    clearTimeout(connectTimer);
     if (unsubscribe) unsubscribe();
-    unsubscribe = null;
-    active = null;
-    Object.assign(state, { code: '', mode: '', phase: '', guest: false, status });
+    if (stopPeer) stopPeer();
+    unsubscribe = stopPeer = null;
+    active = peer = null;
+    if (pc) pc.close();
+    pc = channel = null;
+    signaling = false;
+    pose = null; shots = []; won = false; peerLoaded = false;
+    Object.assign(state, { code: '', mode: '', phase: '', guest: false, ready: false, otherReady: false, other: -1, connected: false, status });
+  }
+
+  function acceptChannel(link, seat) {
+    channel = link;
+    let opened = false;
+    link.onopen = async () => {
+      if (opened || channel !== link || active !== seat) return;
+      opened = true;
+      clearTimeout(connectTimer);
+      if (seat.host) {
+        try {
+          await timed(seat.f.updateDoc(seat.room, { phase: 'playing' }), 'Firebase did not confirm the match start.');
+        } catch (error) {
+          if (active === seat) reset(error.message);
+          return;
+        }
+      }
+      if (active !== seat || channel !== link || link.readyState !== 'open') return;
+      state.connected = true;
+      state.status = 'Match connected.';
+    };
+    link.onclose = () => { if (channel === link && active === seat) reset('The other player disconnected.'); };
+    link.onmessage = ({ data }) => {
+      if (channel !== link || typeof data !== 'string' || data.length > 1024) return;
+      let message;
+      try { message = JSON.parse(data); } catch { return; }
+      if (!message || typeof message !== "object") return;
+      if (Array.isArray(message.p) && message.p.length === 6 && message.p.every(Number.isFinite)) pose = message.p;
+      if (Array.isArray(message.s) && message.s.length === 7 && message.s.every(Number.isFinite) && shots.length < 24) shots.push(message.s);
+      if (message.w === true) won = true;
+      if (message.l === true) peerLoaded = true;
+    };
+    if (link.readyState === "open") link.onopen();
+  }
+
+  async function connectIfReady() {
+    const seat = active;
+    if (!seat || !state.ready || !state.otherReady) return;
+    if (seat.host && pc && peer.sdp?.type === 'answer' && !pc.remoteDescription) {
+      const connection = pc;
+      if (connection.signalingState !== 'have-local-offer' || connection.applyingAnswer) return;
+      connection.applyingAnswer = true;
+      try { await connection.setRemoteDescription(peer.sdp); }
+      catch { if (active === seat) reset('Could not connect to player 2.'); }
+      return;
+    }
+    if (signaling || (!seat.host && peer.sdp?.type !== 'offer')) return;
+    signaling = true;
+    state.status = 'Both ready. Connecting players…';
+    connectTimer = setTimeout(() => {
+      if (active === seat && !state.connected) reset('Could not connect the players. Try another network or create a new room.');
+    }, 30000);
+    const attempt = generation;
+    try {
+      pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+      const connection = pc;
+      if (seat.host) acceptChannel(connection.createDataChannel('field-day'), seat);
+      else {
+        connection.ondatachannel = ({ channel: incoming }) => {
+          if (active === seat && pc === connection) acceptChannel(incoming, seat);
+        };
+        await connection.setRemoteDescription(peer.sdp);
+      }
+      await connection.setLocalDescription(seat.host ? await connection.createOffer() : await connection.createAnswer());
+      if (connection.iceGatheringState !== 'complete') {
+        await new Promise(resolve => {
+          const done = () => {
+            clearTimeout(timer);
+            connection.removeEventListener('icegatheringstatechange', change);
+            resolve();
+          };
+          const change = () => { if (connection.iceGatheringState === 'complete') done(); };
+          const timer = setTimeout(done, 5000);
+          connection.addEventListener('icegatheringstatechange', change);
+        });
+      }
+      if (generation !== attempt) return;
+      seat.local.sdp = connection.localDescription.toJSON();
+      await publish(seat);
+    } catch (error) {
+      if (generation === attempt) reset('Could not start the player connection. Create a new room and retry.');
+    }
   }
 
   function roomCode() {
@@ -67,15 +189,24 @@ const BROWSER_CLIENT := """
 
   window.fieldDayRooms = {
     read() { return JSON.stringify(state); },
+    take() {
+      const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded });
+      shots = []; won = false;
+      return packet;
+    },
+    send(raw) {
+      if (!state.connected || channel?.readyState !== 'open' || channel.bufferedAmount > 64000) return;
+      try { channel.send(raw); } catch {}
+    },
     async run(action, first, second) {
       if (state.busy) return;
       state.busy = true;
       try {
-        const { a, f, auth, db } = await sdk;
+        const { a, f, auth, db } = await timed(sdk, 'Could not load Firebase. Check your connection.');
         if (action === 'login' || action === 'register') {
           if (!first || !second) throw new Error('Enter an email and password.');
           const handler = action === 'login' ? a.signInWithEmailAndPassword : a.createUserWithEmailAndPassword;
-          const result = await handler(auth, first, second);
+          const result = await timed(handler(auth, first, second), 'Firebase sign-in timed out.');
           state.email = result.user.email;
           state.status = 'Signed in. Create or join a room.';
           return;
@@ -83,7 +214,9 @@ const BROWSER_CLIENT := """
         if (!auth.currentUser) throw new Error('Sign in first.');
         const uid = auth.currentUser.uid;
         if (action === 'leave' || action === 'logout') {
-          if (active?.host) await f.updateDoc(active.room, { phase: 'closed' }).catch(() => {});
+          const seat = active;
+          if (seat?.host) await timed(f.updateDoc(seat.room, { phase: 'closed' }), 'Room close timed out.', 4000).catch(() => {});
+          else if (seat) { seat.local.left = true; await publish(seat).catch(() => {}); }
           if (action === 'logout') {
             await a.signOut(auth);
             state.email = '';
@@ -91,39 +224,53 @@ const BROWSER_CLIENT := """
           reset(state.email ? 'Left room.' : 'Signed out.');
           return;
         }
+        if (action === 'go') {
+          if (!active || !state.guest || state.other < 0 || state.ready) return;
+          const seat = active;
+          seat.local.ready = true;
+          try { await publish(seat); } catch (error) { seat.local.ready = false; throw error; }
+          if (active !== seat) return;
+          state.ready = true;
+          state.status = 'Ready. Waiting for the other player.';
+          connectIfReady();
+          return;
+        }
         if (active) throw new Error('Leave your current room first.');
+        const skin = Number(second);
+        if (!Number.isInteger(skin) || skin < 0 || skin > 12) throw new Error('Choose an operative first.');
         if (action === 'create') {
-          if (!modes.includes(first)) throw new Error('Choose a match mode.');
-          for (let attempt = 0; attempt < 5; attempt++) {
+          if (first !== 'duel') throw new Error('Choose a match mode.');
+          for (let attempt = 0; attempt < 2; attempt++) {
             const code = roomCode();
             const room = f.doc(db, 'fdfdRooms', code);
             try {
-              await f.setDoc(room, {
-                session: crypto.randomUUID().replaceAll('-', ''),
+              const session = crypto.randomUUID().replaceAll('-', '');
+              await timed(f.setDoc(room, {
+                session,
                 hostUid: uid, guestUid: null, mode: first, phase: 'waiting',
                 createdAt: f.serverTimestamp(), expiresAt: f.Timestamp.fromMillis(Date.now() + 25 * 60000)
-              });
-              watch(f, room, code, uid, true);
+              }), 'Firebase did not confirm room creation.');
+              await watch(f, room, code, uid, true, session, skin);
               return;
             } catch (error) {
               if (error.code !== 'permission-denied') throw error;
             }
           }
-          throw new Error('Could not reserve a room. Try again.');
+          throw new Error('Firebase refused room creation. Check that the FDFD Firestore rules are published.');
         }
         if (action === 'join') {
           if (!/^\\d{6}$/.test(first)) throw new Error('Enter a six-digit room code.');
           const room = f.doc(db, 'fdfdRooms', first);
           try {
-            await f.updateDoc(room, { guestUid: uid });
+            await timed(f.updateDoc(room, { guestUid: uid }), 'Firebase did not confirm the room join.');
           } catch (error) {
             if (!['permission-denied', 'not-found'].includes(error.code)) throw error;
-            const retry = await f.getDocFromServer(room).catch(() => null);
-            if (!retry?.exists() || retry.data().guestUid !== uid || retry.data().phase !== 'waiting') {
-              throw new Error('Room unavailable. Check the code or ask the host for a new room.');
-            }
           }
-          watch(f, room, first, uid, false);
+          const joined = await timed(f.getDocFromServer(room), 'Could not confirm the lobby.').catch(() => null);
+          if (!joined?.exists() || joined.data().guestUid !== uid || joined.data().phase !== 'waiting' || joined.data().mode !== 'duel') {
+            throw new Error('Duel room unavailable. Check the code, use a second account, or ask the host for a new room.');
+          }
+          await watch(f, room, first, uid, false, joined.data().session, skin);
         }
       } catch (error) {
         const messages = {
@@ -134,7 +281,9 @@ const BROWSER_CLIENT := """
           'auth/operation-not-allowed': 'Email sign-in is disabled in Firebase.',
           'auth/network-request-failed': 'Could not reach Firebase.'
         };
-        state.status = messages[error.code] || error.message || 'Multiplayer request failed.';
+        const status = messages[error.code] || error.message || 'Multiplayer request failed.';
+        if (active && (action === 'create' || action === 'join')) reset(status);
+        else state.status = status;
       } finally {
         state.busy = false;
       }
@@ -151,7 +300,13 @@ const BROWSER_CLIENT := """
 var email: LineEdit
 var password: LineEdit
 var code: LineEdit
-var modes: OptionButton
+var seats: HBoxContainer
+var local_player: Dictionary
+var other_player: Dictionary
+var go: Button
+var selected_skin: Callable
+var in_room := false
+var match_started := false
 var status: Label
 var sign_in: Button
 var register: Button
@@ -178,17 +333,64 @@ func _ready() -> void:
 	sign_in = button("Sign in", sign_in_or_register.bind("login"))
 	register = button("Register", sign_in_or_register.bind("register"))
 	sign_out = button("Sign out", request_room.bind("logout", "", ""))
-	modes = OptionButton.new()
-	for title in ["Co-op · 2 players vs. 6 bots", "Duel · 1 vs. 1", "Free-for-all · 2 players and 6 bots"]:
-		modes.add_item(title)
-	add_child(modes)
-	create_room = button("Create Room", create_selected_room)
+	create_room = button("Create Duel Room", create_selected_room)
 	code = field("Six-digit room code")
 	code.max_length = 6
 	code.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	join_room = button("Join Room", join_entered_room)
+	seats = HBoxContainer.new()
+	seats.add_theme_constant_override("separation", 8)
+	add_child(seats)
+	local_player = build_seat()
+	other_player = build_seat()
+	go = button("Go", request_room.bind("go", "", ""))
 	leave = button("Leave Room", request_room.bind("leave", "", ""))
 	update_room_ui()
+
+func build_seat() -> Dictionary:
+	var column := VBoxContainer.new()
+	column.custom_minimum_size.x = 116
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	seats.add_child(column)
+	var portrait := SubViewportContainer.new()
+	portrait.custom_minimum_size.y = 98
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.stretch = true
+	column.add_child(portrait)
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.transparent_bg = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	portrait.add_child(viewport)
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 1.85
+	camera.position = Vector3(0.0, 0.8, 3.0)
+	viewport.add_child(camera)
+	camera.make_current()
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-30, 15, 0)
+	light.light_energy = 1.25
+	viewport.add_child(light)
+	var model := Node3D.new()
+	viewport.add_child(model)
+	var caption := Label.new()
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(caption)
+	return {"caption": caption, "viewport": viewport, "model": model, "skin": -2}
+
+func update_seat(seat: Dictionary, skin: int, title: String, detail: String) -> void:
+	seat.caption.text = title + "\n" + detail
+	if seat.skin == skin:
+		return
+	seat.skin = skin
+	for child in seat.model.get_children():
+		seat.model.remove_child(child)
+		child.queue_free()
+	if skin >= 0:
+		seat.model.add_child(MODELS.make(skin))
+	seat.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func field(placeholder: String) -> LineEdit:
 	var entry := LineEdit.new()
@@ -208,11 +410,10 @@ func sign_in_or_register(action: String) -> void:
 	password.clear()
 
 func create_selected_room() -> void:
-	var identifiers := ["coop", "duel", "ffa"]
-	request_room("create", identifiers[modes.selected], "")
+	request_room("create", "duel", str(selected_skin.call()))
 
 func join_entered_room() -> void:
-	request_room("join", code.text.strip_edges(), "")
+	request_room("join", code.text.strip_edges(), str(selected_skin.call()))
 
 func request_room(action: String, first: String, second: String) -> void:
 	var client = JavaScriptBridge.get_interface("fieldDayRooms")
@@ -239,17 +440,45 @@ func update_room_ui() -> void:
 		account_email = current_email
 		account_changed.emit(account_email)
 	var signed_in := not account_email.is_empty()
-	var in_room := not String(state.code).is_empty()
+	var room_open := not String(state.code).is_empty()
 	var busy := bool(state.busy)
+	seats.visible = signed_in and room_open
 	status.text = "Contacting Firebase…" if busy else String(state.status)
-	if in_room:
-		var labels := {"coop": "Co-op", "duel": "Duel", "ffa": "Free-for-all"}
-		status.text = "Room %s · %s · %d/2\n%s\nOnline matches are still in development." % [state.code, labels.get(state.mode, ""), 2 if state.guest else 1, status.text]
+	if room_open:
+		status.text = "Duel Lobby · Room %s · %d/2
+%s" % [state.code, 2 if state.guest else 1, status.text]
+		var mine := int(state.mine)
+		var other := int(state.other)
+		update_seat(local_player, mine, "You · " + ROSTER.profile(mine)[0], "Ready" if state.ready else "Waiting")
+		if other >= 0:
+			update_seat(other_player, other, "Opponent · " + ROSTER.profile(other)[0], "Ready" if state.otherReady else "Waiting")
+		else:
+			update_seat(other_player, -1, "Opponent", "Loading operative…" if state.guest else "Waiting to join")
+	else:
+		local_player.skin = -2
+		other_player.skin = -2
 	for control in [email, password, sign_in, register]:
 		control.visible = not signed_in
-	for control in [modes, create_room, code, join_room]:
-		control.visible = signed_in and not in_room
-	sign_out.visible = signed_in
-	leave.visible = signed_in and in_room
+	for control in [create_room, code, join_room]:
+		control.visible = signed_in and not room_open
+	for control in [seats, go, leave]:
+		control.visible = signed_in and room_open
+	sign_out.visible = signed_in and not room_open
 	for control in [sign_in, register, sign_out, create_room, join_room, leave]:
 		control.disabled = busy
+	go.disabled = busy or not state.guest or int(state.other) < 0 or state.ready
+	go.text = "Ready" if state.ready else "Go"
+	if room_open != in_room:
+		in_room = room_open
+		room_changed.emit(in_room)
+	if match_started and not room_open:
+		match_started = false
+		connection_lost.emit(String(state.status))
+	if not match_started and room_open and state.phase == "playing" and state.connected:
+		match_started = true
+		match_ready.emit(bool(state.host), int(state.other))
+
+func leave_match() -> void:
+	if match_started:
+		match_started = false
+		request_room("leave", "", "")

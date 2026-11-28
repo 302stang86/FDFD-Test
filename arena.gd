@@ -116,6 +116,14 @@ var countdown_label: Label
 var countdown_left := COUNTDOWN_DURATION
 var go_left := 0.0
 var bots: Array[CharacterBody3D] = []
+var online_client: JavaScriptObject
+var online_host := false
+var opponent_skin := 0
+var opponent: CharacterBody3D
+var online_send_left := 0.0
+var opponent_target := Vector3.ZERO
+var has_opponent_pose := false
+var online_peer_loaded := false
 var bot_ai: BOT_AI
 var dev_bot: DEV_BOT
 var defeated_bots: Array[CharacterBody3D] = []
@@ -246,14 +254,15 @@ func _ready() -> void:
 		overlay.add_child(touch)
 	create_loss_popup(overlay)
 	bot_ai = BOT_AI.new(self, difficulty)
-	bot_ai.bake_map()
-	var navigation_map := bot_ai.nav_region.get_navigation_map()
-	for frame in range(12):
-		await get_tree().physics_frame
-		if NavigationServer3D.map_get_iteration_id(navigation_map) == 0:
-			continue
-		if NavigationServer3D.map_get_closest_point_owner(navigation_map, Vector3.ZERO).is_valid():
-			break
+	if online_client == null:
+		bot_ai.bake_map()
+		var navigation_map := bot_ai.nav_region.get_navigation_map()
+		for frame in range(12):
+			await get_tree().physics_frame
+			if NavigationServer3D.map_get_iteration_id(navigation_map) == 0:
+				continue
+			if NavigationServer3D.map_get_closest_point_owner(navigation_map, Vector3.ZERO).is_valid():
+				break
 	await get_tree().physics_frame
 	start_match()
 	if not mobile_mode and not OS.has_feature("web") and DisplayServer.get_name() != "headless":
@@ -399,7 +408,7 @@ func random_spawn_positions(enemy_count: int, ally_count: int) -> Array[Vector3]
 func start_match() -> void:
 	var enemy_count := 6 if six_vs_six else (3 if team_match else 5)
 	var ally_count := enemy_count - 1 if team_match else 0
-	var locations := random_spawn_positions(enemy_count, ally_count)
+	var locations := random_spawn_positions(enemy_count, ally_count) if online_client == null else duel_spawn_points()
 	if locations.is_empty():
 		show_match_result("This arena needs more open space to spawn all players.")
 		return
@@ -424,7 +433,12 @@ func start_match() -> void:
 	if dev_bot != null:
 		skins.erase(DEV_BOT.SLOT)
 		skins.push_front(DEV_BOT.SLOT)
-	for index in range(locations.size() - 1):
+	if online_client != null:
+		opponent = actor(locations[1], true, 1, opponent_skin)
+		opponent_target = opponent.position
+		has_opponent_pose = false
+		opponent.get_meta("paint_sprite").update_motion(-opponent.position.normalized(), 0.0, 0.0)
+	for index in range(locations.size() - 1 if online_client == null else 0):
 		var team := 0 if index >= enemy_count else 1
 		var bot := actor(locations[index + 1], true, team, skins[index % skins.size()])
 		bots.append(bot)
@@ -456,6 +470,12 @@ func start_match() -> void:
 	go_left = 0.0
 	update_countdown()
 	update_hud()
+	if online_client != null:
+		online_client.send(JSON.stringify({"l": true}))
+
+func duel_spawn_points() -> Array[Vector3]:
+	var side := 1.0 if online_host else -1.0
+	return [Vector3(0.0, 0.1, side * 18.0), Vector3(0.0, 0.1, -side * 18.0)]
 
 func _unhandled_input(event: InputEvent) -> void:
 	if loss_popup.visible or mobile_mode and (event is InputEventMouseButton or event is InputEventMouseMotion):
@@ -471,7 +491,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			update_hud()
-		if event.keycode == KEY_ENTER and outcome != "":
+		if event.keycode == KEY_ENTER and outcome != "" and online_client == null:
 			start_match()
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -483,7 +503,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * LOOK, -1.45, 1.45)
 
 func _physics_process(delta: float) -> void:
-	if outcome != "" or (not mobile_mode and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
+	if outcome != "" or (online_client != null and opponent == null):
+		return
+	var has_controls := mobile_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if online_client != null:
+		update_online_duel(delta)
+		if not outcome.is_empty():
+			return
+		if not online_peer_loaded:
+			countdown_label.text = "Waiting…"
+			return
+	elif not has_controls:
 		return
 	if touch != null and touch.consume("MENU"):
 		return_from_loss()
@@ -499,6 +529,10 @@ func _physics_process(delta: float) -> void:
 		go_left = maxf(0.0, go_left - delta)
 		if go_left == 0.0 and player_respawn_left <= 0.0:
 			update_countdown()
+	if online_client != null and not has_controls:
+		advance_paintballs(delta)
+		update_hud()
+		return
 	if timed_match:
 		time_left = maxf(0.0, time_left - delta)
 		if time_left == 0.0:
@@ -659,6 +693,43 @@ func shoot() -> void:
 	if not muzzle_blocked.is_empty() or origin.distance_to(target) < 0.8:
 		muzzle = origin
 	launch_paintball(muzzle, target, player.get_rid(), 0, marker_id, player_paint)
+	if online_client != null:
+		online_client.send(JSON.stringify({"s": [muzzle.x, muzzle.y, muzzle.z, target.x, target.y, target.z, marker_id]}))
+
+func update_online_duel(delta: float) -> void:
+	var packet = JSON.parse_string(str(online_client.take()))
+	if not packet is Dictionary:
+		return
+	online_peer_loaded = bool(packet.get("l", false))
+	online_send_left -= delta
+	if online_send_left <= 0.0:
+		online_send_left = 0.05
+		var point := player.position
+		var speed := Vector2(player.velocity.x, player.velocity.z).length()
+		online_client.send(JSON.stringify({"p": [point.x, point.y, point.z, player.rotation.y, int(crouched), speed]}))
+	var pose = packet.get("p")
+	if pose is Array and pose.size() == 6:
+		var point := Vector3(pose[0], pose[1], pose[2])
+		if absf(point.x) <= ARENA_EDGE and absf(point.z) <= ARENA_EDGE and absf(point.y) < 20.0:
+			opponent_target = point
+			if not has_opponent_pose:
+				opponent.position = point
+				has_opponent_pose = true
+			set_bot_crouch(opponent, pose[4] == 1)
+			var facing := -Vector3(sin(float(pose[3])), 0.0, cos(float(pose[3])))
+			opponent.get_meta("paint_sprite").update_motion(facing, clampf(pose[5], 0.0, SPEED), delta)
+	opponent.position = opponent.position.lerp(opponent_target, minf(delta * 18.0, 1.0))
+	if bool(packet.get("w", false)):
+		show_match_result("You win!")
+		return
+	if countdown_left > 0.0:
+		return
+	for shot in packet.get("s", []):
+		var from := Vector3(shot[0], shot[1], shot[2])
+		var to := Vector3(shot[3], shot[4], shot[5])
+		var marker := int(shot[6])
+		if marker >= 0 and marker < PROJECTILE_SPEEDS.size() and from.distance_to(opponent_target) < 4.0 and to.distance_to(from) <= 75.0:
+			launch_paintball(from, to, opponent.get_rid(), 1, marker)
 
 func launch_paintball(from: Vector3, to: Vector3, excluded: RID, team: int, marker: int, paint := Color.TRANSPARENT) -> void:
 	var ball := Paintball.new()
@@ -741,13 +812,15 @@ func apply_paint_hit(ball: Paintball, hit: Dictionary) -> void:
 		if ball.team != 0 and (ball.burst == null or ball.burst.register(player)):
 			hurt_player()
 	elif target is CharacterBody3D:
-		if bots.has(target) and int(target.get_meta("team")) != ball.team:
+		if target == opponent:
+			target.get_meta("paint_sprite").paint(position_hit, normal, ball.color)
+		elif bots.has(target) and int(target.get_meta("team")) != ball.team:
 			target.get_meta("paint_sprite").paint(position_hit, normal, ball.color)
 			if ball.burst == null or ball.burst.register(target):
 				damage_bot(target, ball.source, ball.team)
 	else:
 		add_splat(position_hit, normal, ball.color, 0.15)
-	if not timed_match and outcome.is_empty() and remaining_opponents() == 0:
+	if online_client == null and not timed_match and outcome.is_empty() and remaining_opponents() == 0:
 		if mobile_mode:
 			show_match_result("Arena cleared!")
 		else:
@@ -775,6 +848,8 @@ func hurt_player() -> void:
 	health -= 1
 	update_hit_counter()
 	if health <= 0:
+		if online_client != null:
+			online_client.send(JSON.stringify({"w": true}))
 		show_loss_popup()
 
 
@@ -999,7 +1074,7 @@ func update_hit_counter() -> void:
 func update_hud() -> void:
 	var message := "" if loss_popup.visible else outcome
 	if not mobile_mode and outcome.is_empty() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		message = "Click the arena to start the countdown." if countdown_left > 0.0 else "Click the arena to capture the mouse."
+		message = "Click the arena to start the countdown." if countdown_left > 0.0 and online_client == null else "Click the arena to capture the mouse."
 	var status := "Reloading" if reload > 0 else "%d / %d paintballs" % [ammo, magazine_size()]
 	if dev_bot != null:
 		status += "   |   DEV BOT TEST"
@@ -1017,7 +1092,7 @@ func update_hud() -> void:
 			hint = ("HIDDEN   " + hint).strip_edges()
 		if not hint.is_empty():
 			message = hint if message.is_empty() else message + "   " + hint
-	var summary := "Opponents: %d" % remaining_opponents()
+	var summary := "Online Duel" if online_client != null else "Opponents: %d" % remaining_opponents()
 	if timed_match:
 		var seconds := ceili(time_left)
 		summary = "%d:%02d   |   Hits: %d – %d" % [floori(seconds / 60.0), seconds % 60, team_hits[0], team_hits[1]]
