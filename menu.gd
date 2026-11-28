@@ -6,6 +6,7 @@ const ARENA := preload("res://arena.tscn")
 const CHARACTER_PREVIEW := preload("res://bot_model.gd")
 const CROSSHAIR := preload("res://crosshair.gd")
 const MAP_FILE := "user://arenas.json"
+const DEV_EDITOR_FILE := "res://dev/character_editor.html"
 const CONFIG_FILE := "user://field-day.cfg"
 const CHEAT_HASH := "97aa791eaa8aee573cd373f0c352ea67d7788d6aa00849b0eea29ba3f5fcb0e6" # SHA-256 of the cheat password
 const CHEAT_OPTIONS := {
@@ -20,6 +21,7 @@ const DESCRIPTIONS := ["Rapid fire · slow reload", "Slow fire · fast reload", 
 
 var home: VBoxContainer
 var account_button: Button
+var dev_button: Button
 var frame: VBoxContainer
 var menu_scroll: ScrollContainer
 var mobile_device := false
@@ -111,6 +113,8 @@ func _ready() -> void:
 	menu_button(header_actions, "Settings", func(): show_drawer("Settings"))
 	menu_button(header_actions, "Help", show_help)
 	account_button = menu_button(header_actions, "Guest", show_drawer.bind("Multiplayer"))
+	dev_button = menu_button(header_actions, "DEV", open_dev)
+	dev_button.hide()
 	layout = BoxContainer.new()
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_theme_constant_override("separation", 14)
@@ -619,6 +623,8 @@ func open_cheats() -> void:
 		var try_unlock := func():
 			if password.text.sha256_text() == CHEAT_HASH:
 				cheats_unlocked = true
+				dev_button.show()
+				update_menu_layout.call_deferred()
 				for child in form.get_children():
 					child.queue_free()
 				build_cheat_toggles(form)
@@ -630,6 +636,65 @@ func open_cheats() -> void:
 		password.text_submitted.connect(func(_text: String): try_unlock.call())
 	add_child(dialog)
 	dialog.popup_centered()
+
+func open_dev() -> void:
+	if not cheats_unlocked:
+		return
+	var dialog := AcceptDialog.new()
+	dialog.title = "DEV"
+	dialog.ok_button_text = "Close"
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.close_requested.connect(dialog.queue_free)
+	var form := VBoxContainer.new()
+	form.custom_minimum_size.x = 300
+	dialog.add_child(form)
+	menu_button(form, "Character Editor", func():
+		dialog.queue_free()
+		open_character_editor())
+	add_child(dialog)
+	dialog.popup_centered()
+
+func open_character_editor() -> void:
+	if not cheats_unlocked:
+		return
+	var editor_html := FileAccess.get_file_as_string(DEV_EDITOR_FILE)
+	if editor_html.is_empty():
+		show_info("Character Editor", "The editor file could not be loaded.")
+		return
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("""
+			((html) => {
+				const dialog = document.createElement('dialog');
+				dialog.setAttribute('aria-label', 'Character Editor');
+				dialog.style.cssText = 'box-sizing:border-box;position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;display:flex;flex-direction:column;background:#17132b;color:white;';
+				const close = document.createElement('button');
+				close.textContent = 'Back to Field Day';
+				close.style.cssText = 'align-self:flex-start;margin:6px;padding:10px 16px;cursor:pointer;';
+				close.onclick = () => dialog.close();
+				const frame = document.createElement('iframe');
+				frame.title = 'Character Editor';
+				frame.style.cssText = 'flex:1;width:100%;min-height:0;border:0;';
+				frame.srcdoc = html;
+				dialog.append(close, frame);
+				dialog.addEventListener('close', () => {
+					dialog.remove();
+					document.querySelector('canvas')?.focus();
+				}, { once: true });
+				document.body.append(dialog);
+				dialog.showModal();
+			})(
+		""" + JSON.stringify(editor_html) + ")", true)
+		return
+	var path := "user://character_editor.html"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		show_info("Character Editor", "The editor file could not be written.")
+		return
+	file.store_string(editor_html)
+	var save_error := file.get_error()
+	file.close()
+	if save_error != OK or OS.shell_open(ProjectSettings.globalize_path(path)) != OK:
+		show_info("Character Editor", "The editor could not be opened in your browser.")
 
 func add_dialog_label(parent: Control, value: String) -> Label:
 	var label := Label.new()

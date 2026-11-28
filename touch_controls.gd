@@ -112,7 +112,7 @@ func _input(event: InputEvent) -> void:
 		return
 	var claim: String = fingers[index]
 	if claim == "move":
-		var offset := (event.position - move_origin) / (MOVE_RADIUS * control_scale())
+		var offset: Vector2 = (event.position - move_origin) / (MOVE_RADIUS * control_scale())
 		var strength := clampf((offset.length() - DEAD_ZONE) / (1.0 - DEAD_ZONE), 0.0, 1.0)
 		move = offset.normalized() * strength * strength
 	elif claim == "look" and event is InputEventScreenDrag:
