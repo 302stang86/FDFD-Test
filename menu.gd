@@ -1,5 +1,6 @@
 extends Control
 
+const PAINT_BUTTON := preload("res://paint_swipe_button.gd")
 const STREET_PROPS := preload("res://street_props.gd")
 const MAP_EDITOR := preload("res://map_editor.gd")
 const ARENA := preload("res://arena.tscn")
@@ -114,10 +115,10 @@ func _ready() -> void:
 	var header_actions := HBoxContainer.new()
 	header_actions.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	header.add_child(header_actions)
-	menu_button(header_actions, "Settings", func(): show_drawer("Settings"))
-	menu_button(header_actions, "Help", show_help)
-	account_button = menu_button(header_actions, "Guest", show_drawer.bind("Multiplayer"))
-	dev_button = menu_button(header_actions, "DEV", open_dev)
+	menu_button(header_actions, "Settings", func(): show_drawer("Settings"), true)
+	menu_button(header_actions, "Help", show_help, true)
+	account_button = menu_button(header_actions, "Guest", show_drawer.bind("Multiplayer"), true)
+	dev_button = menu_button(header_actions, "DEV", open_dev, true)
 	dev_button.hide()
 	layout = BoxContainer.new()
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -138,12 +139,9 @@ func _ready() -> void:
 	for index in range(sections.size()):
 		var section: String = sections[index]
 		if section != "Settings":
-			var tab := menu_button(navigation, section, show_drawer.bind(section))
+			var tab := menu_button(navigation, section, show_drawer.bind(section), true)
 			tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			tab.add_theme_color_override("font_color", Color("#f5f7ff"))
 			tab.add_theme_font_override("font", display_font)
-			tab.add_theme_stylebox_override("normal", panel_style(Color("#25234bcf"), accents[index].darkened(0.59)))
-			tab.add_theme_stylebox_override("pressed", panel_style(Color("#35305fec"), accents[index]))
 			navigation_buttons[section] = tab
 		var page := VBoxContainer.new()
 		page.add_theme_constant_override("separation", 8)
@@ -222,12 +220,10 @@ func _ready() -> void:
 	summary = heading(dock_row, "", 16, Color("#dfe5ff"))
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var play := menu_button(dock_row, "PLAY MATCH", play_match)
+	var play := menu_button(dock_row, "PLAY MATCH", play_match, true)
 	play.add_theme_font_size_override("font_size", 24)
 	play.add_theme_font_override("font", display_font)
 	play.custom_minimum_size.y = 56
-	for state in ["normal", "hover", "pressed"]:
-		play.add_theme_stylebox_override(state, panel_style(Color("#bb420f") if state == "pressed" else Color("#da550e"), Color("#ffb44a")))
 	for option in [outfits, markers, maps, mode_picker, difficulty_picker, ruleset_picker]:
 		option.item_selected.connect(func(_index: int): save_match_setup())
 	outfits.item_selected.connect(func(_index: int): refresh_showcase())
@@ -330,8 +326,8 @@ func heading(parent: Control, value: String, font_size: int, color: Color) -> La
 	parent.add_child(label)
 	return label
 
-func menu_button(parent: Control, value: String, callback: Callable) -> Button:
-	var button := Button.new()
+func menu_button(parent: Control, value: String, callback: Callable, painted := false) -> Button:
+	var button: Button = PAINT_BUTTON.new() if painted else Button.new()
 	button.text = value
 	button.custom_minimum_size.y = 44
 	parent.add_child(button)
