@@ -29,6 +29,7 @@ const RUBBLE_MODELS: Array[PackedScene] = [preload("res://assets/models/rubble_p
 const CAR_WRECK_MODELS: Array[PackedScene] = [preload("res://assets/models/car_wreck.glb")]
 const ARENA_EDGE := ARENA_SIZE / 2.0
 const ROSTER := preload("res://character_roster.gd")
+const DEV_BOT := preload("res://dev_bot.gd")
 const BOT_AI := preload("res://bot_ai.gd")
 const BOT_MODEL := preload("res://bot_model.gd")
 const ARENA_SCENERY := preload("res://arena_scenery.gd")
@@ -116,6 +117,8 @@ var countdown_left := COUNTDOWN_DURATION
 var go_left := 0.0
 var bots: Array[CharacterBody3D] = []
 var bot_ai: BOT_AI
+var dev_bot: DEV_BOT
+var defeated_bots: Array[CharacterBody3D] = []
 var team_match := false
 var six_vs_six := false
 var timed_match := false
@@ -260,7 +263,7 @@ func actor(point: Vector3, is_bot: bool = false, team: int = 0, skin: int = 0) -
 		body.set_meta("crouched", false)
 		var sprite := BOT_MODEL.new()
 		body.add_child(sprite)
-		sprite.setup(skin, team == 0)
+		sprite.setup(skin, team == 0, dev_bot if skin == DEV_BOT.SLOT else null)
 		body.set_meta("paint_sprite", sprite)
 	else:
 		body.set_script(PLAYER_BODY)
@@ -405,15 +408,21 @@ func start_match() -> void:
 	for bot in bots:
 		bot.queue_free()
 	bots.clear()
+	for bot in defeated_bots:
+		bot.queue_free()
+	defeated_bots.clear()
 	bot_ai.reset()
 	spawn = locations[0]
 	var skins := range(ROSTER.PROFILES.size())
 	skins.shuffle()
+	if dev_bot != null:
+		skins.erase(DEV_BOT.SLOT)
+		skins.push_front(DEV_BOT.SLOT)
 	for index in range(locations.size() - 1):
 		var team := 0 if index >= enemy_count else 1
 		var bot := actor(locations[index + 1], true, team, skins[index % skins.size()])
 		bots.append(bot)
-		bot_ai.register(bot, team, index, skins[index % skins.size()])
+		bot_ai.register(bot, team, index, bot_personality(skins[index % skins.size()]))
 	player.position = spawn
 	set_crouched(false)
 	camera.position.y = STANDING_EYE
@@ -821,7 +830,7 @@ func update_timed_respawns(delta: float) -> void:
 			continue
 		var bot := actor(point, true, pending.team, pending.skin)
 		bots.append(bot)
-		bot_ai.register(bot, pending.team, bots.size() - 1, pending.skin)
+		bot_ai.register(bot, pending.team, bots.size() - 1, bot_personality(pending.skin))
 		bot_respawns.remove_at(index)
 
 func update_timed_respawn_countdown() -> void:
@@ -839,29 +848,41 @@ func remaining_opponents() -> int:
 			count += 1
 	return count
 
+func bot_personality(skin: int) -> int:
+	return dev_bot.personality if dev_bot != null and skin == DEV_BOT.SLOT else skin
+
 func damage_bot(bot: CharacterBody3D, from: Vector3, scoring_team: int) -> void:
+	var remaining := int(bot.get_meta("health")) - 1
 	if timed_match:
 		team_hits[scoring_team] += 1
-		var remaining := int(bot.get_meta("health")) - 1
 		bot.set_meta("health", remaining)
 		if MAX_HEALTH - remaining >= TIMED_RESPAWN_HITS:
 			bot_respawns.append({"left": TIMED_RESPAWN_SECONDS, "team": bot.get_meta("team"), "skin": bot.get_meta("skin")})
-			bots.erase(bot)
-			bot_ai.remove(bot)
-			bot.collision_layer = 0
-			bot.hide()
-			bot.queue_free()
-		else:
-			bot_ai.hit(bot, from)
-		return
-	var remaining := 0 if cheats.get("one_hit", false) else int(bot.get_meta("health")) - 1
-	bot.set_meta("health", remaining)
-	if remaining > 0:
-		bot_ai.hit(bot, from)
-		return
+			remove_tagged_bot(bot)
+			return
+	else:
+		remaining = 0 if cheats.get("one_hit", false) else remaining
+		bot.set_meta("health", remaining)
+		if remaining <= 0:
+			remove_tagged_bot(bot)
+			return
+	bot_ai.hit(bot, from)
+	bot.get_meta("paint_sprite").play_action("Hit", 2)
+
+func remove_tagged_bot(bot: CharacterBody3D) -> void:
 	bots.erase(bot)
 	bot_ai.remove(bot)
-	bot.queue_free()
+	bot.collision_layer = 0
+	var duration: float = bot.get_meta("paint_sprite").play_elimination()
+	if duration <= 0.0:
+		bot.hide()
+		bot.queue_free()
+		return
+	defeated_bots.append(bot)
+	get_tree().create_timer(duration).timeout.connect(func():
+		if is_instance_valid(bot) and defeated_bots.has(bot):
+			defeated_bots.erase(bot)
+			bot.queue_free())
 
 func paint_material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -974,6 +995,8 @@ func update_hud() -> void:
 	if not mobile_mode and outcome.is_empty() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		message = "Click the arena to start the countdown." if countdown_left > 0.0 else "Click the arena to capture the mouse."
 	var status := "Reloading" if reload > 0 else "%d / %d paintballs" % [ammo, magazine_size()]
+	if dev_bot != null:
+		status += "   |   DEV BOT TEST"
 	if not cheats.is_empty():
 		status += "   |   CHEATS ON"
 	if outcome.is_empty() and player != null:

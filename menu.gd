@@ -6,6 +6,7 @@ const ARENA := preload("res://arena.tscn")
 const CHARACTER_PREVIEW := preload("res://bot_model.gd")
 const CROSSHAIR := preload("res://crosshair.gd")
 const MAP_FILE := "user://arenas.json"
+const DEV_BOT := preload("res://dev_bot.gd")
 const DEV_EDITOR_FILE := "res://dev/character_editor.html"
 const CONFIG_FILE := "user://field-day.cfg"
 const CHEAT_HASH := "97aa791eaa8aee573cd373f0c352ea67d7788d6aa00849b0eea29ba3f5fcb0e6" # SHA-256 of the cheat password
@@ -22,6 +23,9 @@ const DESCRIPTIONS := ["Rapid fire · slow reload", "Slow fire · fast reload", 
 var home: VBoxContainer
 var account_button: Button
 var dev_button: Button
+var dev_bot: DEV_BOT
+var dev_bot_status := ""
+var dev_save_callback: JavaScriptObject
 var frame: VBoxContainer
 var menu_scroll: ScrollContainer
 var mobile_device := false
@@ -580,8 +584,9 @@ func refresh_maps() -> void:
 			break
 	update_summary()
 
-func play_match() -> void:
+func play_match(replacement: DEV_BOT = null) -> void:
 	arena = ARENA.instantiate()
+	arena.dev_bot = replacement
 	apply_aim_settings()
 	arena.marker_id = markers.selected
 	arena.outfit_color = Color(ROSTER.profile(outfits.selected)[1])
@@ -640,19 +645,83 @@ func open_cheats() -> void:
 func open_dev() -> void:
 	if not cheats_unlocked:
 		return
+	if dev_bot == null:
+		dev_bot = DEV_BOT.new()
+		dev_bot_status = dev_bot.load_saved()
 	var dialog := AcceptDialog.new()
 	dialog.title = "DEV"
 	dialog.ok_button_text = "Close"
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.close_requested.connect(dialog.queue_free)
 	var form := VBoxContainer.new()
-	form.custom_minimum_size.x = 300
+	form.custom_minimum_size.x = 360
 	dialog.add_child(form)
 	menu_button(form, "Character Editor", func():
+		dialog.hide()
 		dialog.queue_free()
 		open_character_editor())
+	var status := add_dialog_label(form, "")
+	var test := menu_button(form, "Play DEV Test Match", func():
+		if not cheats_unlocked or dev_bot.scene == null:
+			return
+		dialog.hide()
+		dialog.queue_free()
+		play_match(dev_bot))
+	var restore := menu_button(form, "Restore Original Bunny Cosplay", func():
+		dev_bot_status = dev_bot.restore_original()
+		refresh_dev_status(status, test)
+		dialog.reset_size())
+	if not OS.has_feature("web"):
+		menu_button(form, "Import Test Bot GLB", func(): pick_test_bot(status, test))
+	restore.tooltip_text = "Remove the local Bunny Cosplay replacement."
+	refresh_dev_status(status, test)
 	add_child(dialog)
 	dialog.popup_centered()
+
+func refresh_dev_status(status: Label, test: Button) -> void:
+	test.disabled = dev_bot.scene == null
+	if not dev_bot_status.is_empty():
+		status.text = dev_bot_status
+	elif dev_bot.scene == null:
+		status.text = "Original Bunny Cosplay. Save a test bot from the Character Editor to run a test match."
+	else:
+		status.text = "Bunny Cosplay test replacement · %s personality" % ROSTER.profile(dev_bot.personality)[2]
+
+func pick_test_bot(status: Label, test: Button) -> void:
+	var picker := FileDialog.new()
+	picker.title = "Import Bunny Cosplay test bot"
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.add_filter("*.glb", "Field Day test bot")
+	picker.file_selected.connect(func(path: String):
+		if cheats_unlocked:
+			var file := FileAccess.open(path, FileAccess.READ)
+			if file == null or file.get_length() > DEV_BOT.MAX_BYTES:
+				dev_bot_status = "Choose a readable GLB under 40 MB."
+			else:
+				dev_bot_status = dev_bot.import_glb(file.get_buffer(file.get_length()))
+			if is_instance_valid(status):
+				refresh_dev_status(status, test)
+		picker.queue_free())
+	picker.canceled.connect(picker.queue_free)
+	status.get_window().add_child(picker)
+	picker.popup_centered_ratio(0.75)
+
+func save_web_test_bot(args: Array) -> void:
+	if args.size() != 1 or not args[0] is JavaScriptObject:
+		return
+	var request: JavaScriptObject = args[0]
+	if not cheats_unlocked or dev_bot == null:
+		request.result = "Unlock Cheat mode to save a test bot."
+		return
+	var buffer = request.data
+	if not JavaScriptBridge.is_js_buffer(buffer) or int(buffer.byteLength) > DEV_BOT.MAX_BYTES:
+		request.result = "The test bot GLB exceeds 40 MB."
+		return
+	var error := dev_bot.import_glb(JavaScriptBridge.js_buffer_to_packed_byte_array(buffer))
+	if error.is_empty():
+		dev_bot_status = ""
+	request.result = error
 
 func open_character_editor() -> void:
 	if not cheats_unlocked:
@@ -661,7 +730,11 @@ func open_character_editor() -> void:
 	if editor_html.is_empty():
 		show_info("Character Editor", "The editor file could not be loaded.")
 		return
+	editor_html = editor_html.replace('id="fdfdBotConfig">null', 'id="fdfdBotConfig">' + JSON.stringify(DEV_BOT.editor_config()))
 	if OS.has_feature("web"):
+		dev_save_callback = JavaScriptBridge.create_callback(save_web_test_bot)
+		var window := JavaScriptBridge.get_interface("window")
+		window.fdfdSaveTestBot = dev_save_callback
 		JavaScriptBridge.eval("""
 			((html) => {
 				const dialog = document.createElement('dialog');
@@ -673,6 +746,13 @@ func open_character_editor() -> void:
 				close.onclick = () => dialog.close();
 				const frame = document.createElement('iframe');
 				frame.title = 'Character Editor';
+				const saveTestBot = window.fdfdSaveTestBot;
+				frame.fdfdSaveBot = buffer => {
+					const request = { data: new Uint8Array(buffer), result: null };
+					saveTestBot(request);
+					return request.result;
+				};
+				delete window.fdfdSaveTestBot;
 				frame.style.cssText = 'flex:1;width:100%;min-height:0;border:0;';
 				frame.srcdoc = html;
 				dialog.append(close, frame);

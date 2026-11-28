@@ -3,12 +3,20 @@ extends Node3D
 # (setup / set_crouching / update_motion / paint) so arena.gd and bot_ai.gd barely change.
 
 const CHARACTER_MODELS := preload("res://character_models.gd")
+const DEV_BOT := preload("res://dev_bot.gd")
 const PAINT_SPLAT := preload("res://paint_splat.gd")
 const LEG_RIG := preload("res://leg_crouch_rig.gd")
 const ALLY_COLOR := Color("#61eee8")
 const TURN_SPEED := 12.0
 const STRIDE_RATE := 3.6
 const MAX_STAINS := 14
+
+var imported_animation: AnimationPlayer
+var imported_skeleton: Skeleton3D
+var ground_speed := 0.0
+var climbing := false
+var action_priority := 0
+var eliminated := false
 
 var skin_id := 0
 var model: Node3D
@@ -23,21 +31,32 @@ var rest_origins := {}
 var ally_badge: Label3D
 var stains: Array[MeshInstance3D] = []
 
-func setup(skin: int, allied: bool) -> void:
+func setup(skin: int, allied: bool, replacement: DEV_BOT = null) -> void:
 	skin_id = skin
-	model = CHARACTER_MODELS.make(skin)
-	add_child(model)
-	for part_name in CHARACTER_MODELS.PARTS:
-		var part := model.find_child(part_name, true, false) as Node3D
-		if part != null:
-			parts[part_name] = part
-			rest_origins[part_name] = part.position
-	for key in ["LegA", "LegB"]:
-		var part: Node3D = parts.get(key)
-		if part != null:
-			var rig := LEG_RIG.new()
-			if rig.install(part):
-				leg_rigs[key] = rig
+	if replacement != null:
+		model = Node3D.new()
+		add_child(model)
+		var imported := replacement.scene.instantiate() as Node3D
+		model.add_child(imported)
+		imported.scale *= CHARACTER_MODELS.STAND_HEIGHT / replacement.height
+		imported_animation = imported.find_children("*", "AnimationPlayer", true, false)[0]
+		imported_skeleton = imported.find_children("*", "Skeleton3D", true, false)[0]
+		imported_animation.animation_finished.connect(func(_clip: StringName): action_priority = 0)
+		update_imported_motion()
+	else:
+		model = CHARACTER_MODELS.make(skin)
+		add_child(model)
+		for part_name in CHARACTER_MODELS.PARTS:
+			var part := model.find_child(part_name, true, false) as Node3D
+			if part != null:
+				parts[part_name] = part
+				rest_origins[part_name] = part.position
+		for key in ["LegA", "LegB"]:
+			var part: Node3D = parts.get(key)
+			if part != null:
+				var rig := LEG_RIG.new()
+				if rig.install(part):
+					leg_rigs[key] = rig
 	if allied:
 		ally_badge = Label3D.new()
 		ally_badge.text = "◆"
@@ -61,6 +80,10 @@ func refresh() -> void:
 
 func _process(delta: float) -> void:
 	crouch_blend = move_toward(crouch_blend, 1.0 if crouching else 0.0, delta * 6.5)
+	if imported_animation != null:
+		update_imported_motion()
+		refresh()
+		return
 	var lean := smoothstep(0.0, 1.0, crouch_blend)
 	var leg_amplitude: float = CHARACTER_MODELS.LEG_SWING[skin_id]
 	var swing := sin(walk_phase) * walk_blend * leg_amplitude * lerpf(1.0, 0.36, lean)
@@ -88,6 +111,44 @@ func _process(delta: float) -> void:
 	if ally_badge != null:
 		ally_badge.position.y = lerpf(CHARACTER_MODELS.STAND_HEIGHT, CHARACTER_MODELS.CROUCH_HEIGHT, lean) + 0.22
 
+func update_imported_motion() -> void:
+	if eliminated or action_priority > 0:
+		return
+	var action := "Idle"
+	if climbing:
+		action = "Climb"
+	elif crouching:
+		action = "CrouchWalk" if ground_speed > 0.35 else "Crouch"
+	elif ground_speed > 0.35:
+		action = "Run" if ground_speed > 3.0 else "Walk"
+	var clip := StringName("FDFD_" + action)
+	if imported_animation.current_animation != clip:
+		imported_animation.play(clip, 0.13)
+
+func set_climbing(enabled: bool) -> void:
+	climbing = enabled
+
+func play_action(action: String, priority: int, duration := 0.0) -> void:
+	if imported_animation == null or eliminated or priority < action_priority:
+		return
+	action_priority = priority
+	var clip := StringName("FDFD_" + ("Crouch" if crouching else "") + action)
+	var speed := imported_animation.get_animation(clip).length / duration if duration > 0.0 else 1.0
+	imported_animation.stop(true)
+	imported_animation.play(clip, 0.07, speed)
+
+func play_elimination() -> float:
+	if imported_animation == null:
+		return 0.0
+	eliminated = true
+	if ally_badge != null:
+		ally_badge.hide()
+	var clip := &"FDFD_Eliminated"
+	var length := imported_animation.get_animation(clip).length
+	var duration := minf(length, 2.6)
+	imported_animation.play(clip, 0.10, length / duration)
+	return duration
+
 func pose_leg(key: String, crouch: float, swing: float) -> void:
 	var rig: LEG_RIG = leg_rigs.get(key)
 	if rig != null:
@@ -103,6 +164,7 @@ func pose_part(key: String, offset: Vector3, angle: float) -> void:
 
 # facing: world direction the bot looks; speed: ground speed in m/s. delta == 0 snaps the heading.
 func update_motion(facing: Vector3, speed: float, delta: float) -> void:
+	ground_speed = speed
 	if facing.is_zero_approx():
 		return
 	var target := atan2(facing.x, facing.z)
@@ -123,6 +185,18 @@ func paint(point: Vector3, normal: Vector3, color: Color) -> void:
 	if local.y < (0.40 if crouching else 0.66):
 		parent = parts.get("LegA" if local.x < 0.0 else "LegB", model)
 	var world_position := model.to_global(local)
+	if imported_skeleton != null:
+		var bone_name := "Chest"
+		if local.y < (0.40 if crouching else 0.66):
+			bone_name = "Thigh_L" if local.x > 0.0 else "Thigh_R"
+		elif local.y > (0.84 if crouching else 1.15):
+			bone_name = "Head"
+		var bone := imported_skeleton.find_bone(bone_name)
+		if bone >= 0:
+			var anchor := BoneAttachment3D.new()
+			imported_skeleton.add_child(anchor)
+			anchor.bone_idx = bone
+			parent = anchor
 	if local.y < (0.40 if crouching else 0.66):
 		var rig: LEG_RIG = leg_rigs.get("LegA" if local.x < 0.0 else "LegB")
 		if rig != null:
@@ -131,4 +205,8 @@ func paint(point: Vector3, normal: Vector3, color: Color) -> void:
 	PAINT_SPLAT.place(splat, world_position, normal if not normal.is_zero_approx() else model.global_basis.z)
 	stains.append(splat)
 	if stains.size() > MAX_STAINS:
-		stains.pop_front().queue_free()
+		var oldest: MeshInstance3D = stains.pop_front()
+		if oldest.get_parent() is BoneAttachment3D:
+			oldest.get_parent().queue_free()
+		else:
+			oldest.queue_free()

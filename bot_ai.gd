@@ -203,6 +203,7 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	var position: Vector3 = state.tactic.get("point", Vector3.INF)
 	if kind == "climb" and bot.position.distance_to(position) < 0.80:
 		state.climbing = true
+		bot.get_meta("paint_sprite").set_climbing(true)
 		state.climb_left = 2.5
 		bot.set_meta("tactical_hidden", false)
 		arena.set_bot_crouch(bot, false)
@@ -253,6 +254,7 @@ func tick_climb(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	bot.get_meta("paint_sprite").update_motion(state.facing, 0.0, delta)
 	if collision != null or state.climb_left <= 0.0 or bot.position.distance_to(top) <= 0.1:
 		state.climbing = false
+		bot.get_meta("paint_sprite").set_climbing(false)
 		state.tactic.clear()
 		state.path.clear()
 		state.destination = Vector3.INF
@@ -524,6 +526,8 @@ func fire(bot: CharacterBody3D, state: BotState) -> void:
 	var spread: float = AIM_SPREAD[difficulty] * maxf(4.0, distance) * (1.18 if state.target.velocity.length() > 1.0 else 0.83)
 	var offset := Vector3(randfn(0.0, spread), randfn(0.0, spread * 0.66), randfn(0.0, spread))
 	arena.launch_paintball(origin, aim + offset, bot.get_rid(), state.team, state.marker)
+	var fire_duration := minf(0.22, arena.SHOT_INTERVALS[state.marker])
+	bot.get_meta("paint_sprite").play_action("Fire", 1, fire_duration)
 	if state.burst_left <= 0:
 		state.burst_left = randi_range(2, 4) if state.marker == 0 else 1
 	state.burst_left -= 1
@@ -533,3 +537,8 @@ func fire(bot: CharacterBody3D, state: BotState) -> void:
 	state.ammo -= 1
 	if state.ammo == 0:
 		state.reload_left = arena.RELOAD_TIMES[state.marker]
+		var sprite = bot.get_meta("paint_sprite")
+		if sprite.imported_animation != null:
+			arena.get_tree().create_timer(fire_duration).timeout.connect(func():
+				if is_instance_valid(sprite) and state.reload_left > 0.0:
+					sprite.play_action("Reload", 3, state.reload_left))

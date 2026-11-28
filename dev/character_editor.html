@@ -1877,12 +1877,16 @@ function skinExportGeo(geo) {
 }
 
 </script>
+<script type="application/json" id="fdfdBotConfig">null</script>
 <script>
 /* =====================================================================
    VIEWER + UI
    ===================================================================== */
 const $ = id => document.getElementById(id);
 const SAVE_KEY = 'fd_mannequin_studio_v1';
+const botConfig = JSON.parse(document.getElementById('fdfdBotConfig').textContent);
+let botPersonality = botConfig?.slot;
+let exporting = false;
 const clone = o => JSON.parse(JSON.stringify(o));
 
 /* ---------------- poses ---------------- */
@@ -1988,6 +1992,75 @@ function animPreset(kind) {
   }
   return { name: kind, ...c };
 }
+function botStarterClip(action) {
+  const H = state.height;
+  const crouched = action.startsWith('Crouch');
+  const neutral = animPreset(crouched ? 'Crouch' : 'Idle');
+  const base = clone(neutral.keys[crouched ? neutral.keys.length - 1 : 0]);
+  const key = (t, changes = {}, y = 0) => ({
+    t, ease: 'smooth', pose: { ...clone(base.pose), ...changes },
+    root: [base.root[0], base.root[1] + y, base.root[2]]
+  });
+  const ready = { Spine: [4, 0, 0], UpperArm_R: [0, -5, 12], ForeArm_R: [0, 110, 0], UpperArm_L: [0, 52, 16], ForeArm_L: [0, 49, 0] };
+  let c;
+  switch (action) {
+    case 'Idle': case 'Walk': case 'Run':
+      c = animPreset(action);
+      break;
+    case 'Crouch':
+      c = { dur: 1.6, keys: [key(0), key(0.8, { Head: [-21, 5, 0] }, 0.005 * H)] };
+      break;
+    case 'CrouchWalk': {
+      const step = key(0, { Thigh_L: [93, 0, 4], Thigh_R: [62, 0, 4], Shin_L: [112, 0, 0], Shin_R: [104, 0, 0], Foot_L: [-19, 0, 0], Foot_R: [-42, 0, 0] }, 0.015 * H);
+      c = { dur: 1, keys: [step, key(0.25), { ...step, t: 0.5, pose: mirrorPose(step.pose) }, key(0.75)] };
+      break;
+    }
+    case 'Climb': {
+      const reach = key(0, { Spine: [12, 0, 0], Head: [-18, 0, 0], UpperArm_L: [0, 45, 151], ForeArm_L: [0, 28, 0], UpperArm_R: [0, 30, 91], ForeArm_R: [0, 62, 0], Thigh_R: [57, 0, 4], Shin_R: [72, 0, 0], Thigh_L: [12, 0, 4], Shin_L: [25, 0, 0] });
+      c = { dur: 0.9, keys: [reach, { ...reach, t: 0.45, pose: mirrorPose(reach.pose) }] };
+      break;
+    }
+    case 'Fire': case 'CrouchFire':
+      c = { dur: 0.22, keys: [key(0, ready), key(0.06, { ...ready, Chest: [-6, -3, 0], ForeArm_R: [0, 118, 0] }), key(0.22, ready)] };
+      break;
+    case 'Reload': case 'CrouchReload':
+      c = { dur: 1.5, keys: [key(0, ready), key(0.35, { ...ready, Head: [12, -18, 0], ForeArm_L: [0, 100, 0] }), key(0.83, { ...ready, Chest: [10, 8, 0], ForeArm_R: [0, 95, 0], ForeArm_L: [0, 125, 0] }), key(1.5, ready)] };
+      break;
+    case 'Hit': case 'CrouchHit':
+      c = { dur: 0.38, keys: [key(0), key(0.09, { Spine: [-11, 0, 5], Chest: [-14, 9, 0], Head: [15, -8, 0] }, -0.02 * H), key(0.38)] };
+      break;
+    case 'Eliminated':
+      c = animPreset('Fall backward');
+      break;
+  }
+  return { ...c, name: botConfig.actions[action], loop: botConfig.loops.includes(action), actions: [action] };
+}
+
+function assignedClip(action) {
+  return clips.find(clip => clip.actions?.includes(action));
+}
+function missingBotActions() {
+  return Object.keys(botConfig.actions).filter(action => !assignedClip(action)?.keys.length);
+}
+function fillMissingBotClips() {
+  for (const action of missingBotActions()) {
+    const old = assignedClip(action);
+    if (old) old.actions = old.actions.filter(value => value !== action);
+    clips.push(botStarterClip(action));
+  }
+}
+function freshClips() {
+  return botConfig ? Object.keys(botConfig.actions).map(botStarterClip) : [{ name: 'Clip 1', dur: 2, loop: true, keys: [] }];
+}
+function restoreClipSetup(project) {
+  clips = Array.isArray(project.clips) && project.clips.length ? project.clips : freshClips();
+  clips.forEach(c => c.keys.forEach(k => ensurePose(k.pose)));
+  if (botConfig) {
+    botPersonality = Number.isInteger(project.botPersonality) && botConfig.profiles[project.botPersonality]
+      ? project.botPersonality : botConfig.slot;
+    if (!project.botConfigured) fillMissingBotClips();
+  }
+}
 function restPose() { const p = zeroPose(); BONES.forEach(b => { p[b.n] = [-b.off[0], -b.off[1], -b.off[2]]; }); return p; }
 
 const BODY_PRESETS = {
@@ -2013,7 +2086,7 @@ function newState() { const s = clone(DEFAULTS); s.pose = poseFrom('relaxed'); s
 let state = newState();
 state.pose = ensurePose(state.pose);
 const RS = { fingers: false, style: 'realistic', view: 'shaded', light: 'studio', bg: 'navy', env: 'none', envTime: 'day', platform: 'disc', shadows: true, exposure: 1.0, fov: 35, quality: 2, turntable: false, speed: 1.2, handles: true, limits: true };
-let clips = [{ name: 'Clip 1', dur: 2, loop: true, keys: [] }], ci = 0, T = 0, playing = false, playSpeed = 1, autoKey = true, selKey = -1;
+let clips = freshClips(), ci = 0, T = 0, playing = false, playSpeed = 1, autoKey = true, selKey = -1;
 let selBone = 4, activeTab = 'body';
 
 let scene, camera, renderer, controls, rigGroup, platGroup, lightGroup, shadowPlane, overlayGroup;
@@ -2228,7 +2301,7 @@ function tweenCam() {
 /* ---------------- build / rebuild ---------------- */
 let pending = null;
 function queueRebuild(draft) {
-  if (pending === null) requestAnimationFrame(() => { const d = pending; pending = null; rebuild(d); });
+  if (pending === null) requestAnimationFrame(() => { const d = pending; pending = null; if (!exporting) rebuild(d); });
   pending = (pending === null) ? draft : (pending && draft);
 }
 function rebuild(draft) {
@@ -2439,10 +2512,12 @@ function drawTrack() {
   const step = c.dur > 8 ? 1 : 0.5;
   for (let t = 0; t <= c.dur + 1e-6; t += step) { const e = document.createElement('span'); e.style.left = (t / c.dur) * 100 + '%'; e.textContent = (Math.round(t * 10) / 10) + ''; ticks.appendChild(e); }
   updateTimeUI();
+  updateBotExportStatus();
 }
 function fillClipSel() {
-  const s = $('clipSel'); s.innerHTML = clips.map((c, i) => `<option value="${i}">${c.name}</option>`).join(''); s.value = ci;
+  const s = $('clipSel'); s.replaceChildren(...clips.map((c, i) => new Option(c.name, i))); s.value = ci;
   $('durIn').value = curClip().dur; $('loopCk').checked = curClip().loop;
+  if (activeTab === 'bot') renderTab();
 }
 function initTimeline() {
   $('playBtn').onclick = () => { if (!curClip().keys.length) { toast('Pose the figure and press Set key to add keyframes first'); return; } if (!playing && T >= curClip().dur - 0.001) T = 0; playing = !playing; $('playBtn').textContent = playing ? 'Pause' : 'Play'; };
@@ -2461,9 +2536,9 @@ function initTimeline() {
   $('speedSel').onchange = () => { playSpeed = +$('speedSel').value; };
   $('clipSel').onchange = () => { ci = +$('clipSel').value; selKey = -1; playing = false; fillClipSel(); drawTrack(); seek(0); };
   $('newClipBtn').onclick = () => { clips.push({ name: 'Clip ' + (clips.length + 1), dur: 2, loop: true, keys: [] }); ci = clips.length - 1; selKey = -1; fillClipSel(); drawTrack(); seek(0); save(); };
-  $('dupClipBtn').onclick = () => { const c = clone(curClip()); c.name += ' copy'; clips.push(c); ci = clips.length - 1; fillClipSel(); drawTrack(); save(); };
+  $('dupClipBtn').onclick = () => { const c = clone(curClip()); delete c.actions; c.name += ' copy'; clips.push(c); ci = clips.length - 1; fillClipSel(); drawTrack(); save(); };
   $('renClipBtn').onclick = () => { const n = prompt('Clip name', curClip().name); if (n) { curClip().name = n.trim() || curClip().name; fillClipSel(); save(); } };
-  $('delClipBtn').onclick = () => { if (clips.length < 2) { curClip().keys = []; selKey = -1; drawTrack(); return; } clips.splice(ci, 1); ci = 0; fillClipSel(); drawTrack(); seek(0); save(); };
+  $('delClipBtn').onclick = () => { if (clips.length < 2) { curClip().keys = []; selKey = -1; drawTrack(); save(); return; } clips.splice(ci, 1); ci = 0; fillClipSel(); drawTrack(); seek(0); save(); };
   window.addEventListener('keydown', e => {
     if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
     if (e.code === 'Space') { e.preventDefault(); $('playBtn').click(); }
@@ -2584,17 +2659,97 @@ const TABS = [
   { id: 'clothes', label: 'Clothes', c: '#2fd8f5' },
   { id: 'pose', label: 'Pose', c: '#b6f23a' },
   { id: 'attach', label: 'Attach', c: '#8b5cf6' },
-  { id: 'render', label: 'Render', c: '#ff7a2f' }
+  { id: 'render', label: 'Render', c: '#ff7a2f' },
+  ...(botConfig ? [{ id: 'bot', label: 'Bot Profile', c: '#54dbc4' }] : [])
 ];
 function renderTab() {
   const tabs = $('tabs'); tabs.innerHTML = '';
   TABS.forEach(t => { const b = mkEl('button', 'tab' + (t.id === activeTab ? ' active' : ''), t.label); b.style.setProperty('--c', t.c); b.onclick = () => { activeTab = t.id; renderTab(); }; tabs.appendChild(b); });
   const body = $('tabBody'), keep = body.scrollTop; body.innerHTML = '';
   poseSliders = [];
-  ({ body: tabBody, face: tabFace, size: tabSize, pose: tabPose, clothes: tabClothes, attach: tabAttach, render: tabRender })[activeTab](body);
+  ({ body: tabBody, face: tabFace, size: tabSize, pose: tabPose, clothes: tabClothes, attach: tabAttach, render: tabRender, bot: tabBot })[activeTab](body);
   body.scrollTop = keep;
   if (activeTab === 'pose' && scrollRot) { const rb = $('rotbox'); rb && rb.scrollIntoView({ block: 'nearest' }); }
   scrollRot = false;
+}
+function updateBotExportStatus() {
+  const status = $('botClipStatus');
+  if (!status) return;
+  const missing = missingBotActions();
+  status.textContent = missing.length ? 'Needs keyframes or an assigned clip: ' + missing.map(action => botConfig.actions[action]).join(', ') : 'All gameplay animations are ready.';
+  $('exportTestBot').disabled = exporting || missing.length > 0;
+  if ($('saveTestBot')) $('saveTestBot').disabled = exporting || missing.length > 0;
+  $('restoreBotClips').hidden = !missing.length;
+}
+function tabBot(body) {
+  body.appendChild(mkEl('div', 'h', 'Replace ' + botConfig.profiles[botConfig.slot].outfit));
+  const label = mkEl('label', 'ctl', 'Personality');
+  const profiles = mkEl('select');
+  profiles.id = 'botPersonality';
+  profiles.replaceChildren(...botConfig.profiles.map((profile, index) => new Option(profile.name + ' · ' + profile.outfit, index)));
+  profiles.value = botPersonality;
+  label.appendChild(profiles);
+  body.appendChild(label);
+  const description = mkEl('p', 'ctl', botConfig.profiles[botPersonality].description);
+  body.appendChild(description);
+  profiles.onchange = () => {
+    botPersonality = Number(profiles.value);
+    description.textContent = botConfig.profiles[botPersonality].description;
+    save();
+  };
+  const buttons = mkEl('div', 'top-row');
+  const exportButton = mkEl('button', 'btn', 'Export Test Bot');
+  exportButton.id = 'exportTestBot';
+  exportButton.onclick = () => exportGLB('test');
+  buttons.appendChild(exportButton);
+  if (window.frameElement?.fdfdSaveBot) {
+    const saveButton = mkEl('button', 'btn', 'Save for DEV Test');
+    saveButton.id = 'saveTestBot';
+    saveButton.onclick = () => exportGLB('apply');
+    buttons.appendChild(saveButton);
+  }
+  body.appendChild(buttons);
+  const status = mkEl('p', 'ctl');
+  status.id = 'botClipStatus';
+  status.setAttribute('aria-live', 'polite');
+  body.appendChild(status);
+  const restore = mkEl('button', 'btn', 'Add missing starter clips');
+  restore.id = 'restoreBotClips';
+  restore.onclick = () => { fillMissingBotClips(); fillClipSel(); drawTrack(); save(); };
+  body.appendChild(restore);
+  body.appendChild(mkEl('div', 'h', 'Gameplay animations'));
+  body.appendChild(mkEl('p', 'ctl', 'Choose a timeline clip for each action and use Edit to open its keyframes. Field Day moves the bot through the arena and plays the animation in place.'));
+  for (const [action, name] of Object.entries(botConfig.actions)) {
+    const field = mkEl('div', 'ctl');
+    const label = mkEl('label', 'ctl-row', name);
+    const select = mkEl('select');
+    select.id = 'botClip' + action;
+    select.replaceChildren(new Option('Choose a clip', -1), ...clips.map((clip, index) => new Option(clip.name, index)));
+    select.value = clips.indexOf(assignedClip(action));
+    select.onchange = () => {
+      const old = assignedClip(action);
+      if (old) old.actions = old.actions.filter(value => value !== action);
+      const clip = clips[Number(select.value)];
+      if (clip) (clip.actions ??= []).push(action);
+      updateBotExportStatus();
+      save();
+    };
+    label.appendChild(select);
+    field.appendChild(label);
+    const edit = mkEl('button', 'btn', 'Edit ' + name);
+    edit.onclick = () => {
+      const index = clips.indexOf(assignedClip(action));
+      if (index < 0) return;
+      ci = index;
+      selKey = -1;
+      fillClipSel();
+      drawTrack();
+      seek(0);
+    };
+    field.appendChild(edit);
+    body.appendChild(field);
+  }
+  updateBotExportStatus();
 }
 const live = () => queueRebuild(true), done = () => { queueRebuild(false); save(); };
 const add = (body, c, obj, i, ch) => body.appendChild(makeCtl(c, obj || state, i ?? live, ch ?? done));
@@ -2984,41 +3139,80 @@ function snapshot() {
   x.drawImage(src, 0, 0); overlayGroup.visible = hide;
   c.toBlob(bl => { download(bl, 'mannequin.png'); toast('Saved mannequin.png'); });
 }
-function buildAnimClips() {
-  const out = [], fps = 30, J = lastRes.J;
-  for (const c of clips) {
-    if (!c.keys.length) continue;
+function buildAnimClips(forBot) {
+  const out = [], fps = 30, J = lastRes.J, used = new Set();
+  const bake = (c, name, action) => {
     const n = Math.max(2, Math.round(c.dur * fps) + 1), times = [], q = BONES.map(() => []), pv = [];
+    const playable = action ? { ...c, loop: botConfig.loops.includes(action) } : c;
     for (let i = 0; i < n; i++) {
-      const t = Math.min(c.dur, i / fps), ev = evalClip(c, t);
+      const t = i * c.dur / (n - 1), ev = evalClip(playable, t);
+      // Keep foot placement and vertical body motion. Arena physics drives movement along the ground.
+      if (action) { ev.root[0] -= c.keys[0].root[0]; ev.root[2] -= c.keys[0].root[2]; }
+      if (action === 'Walk' || action === 'Run' || action === 'Climb') ev.root[2] = 0;
       applyPoseToBones(bones, J, ev.pose, ev.root, state); times.push(t);
       bones.forEach((b, bi) => q[bi].push(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w));
       pv.push(bones[0].position.x, bones[0].position.y, bones[0].position.z);
     }
     const tracks = BONES.map((d, bi) => new THREE.QuaternionKeyframeTrack(d.n + '.quaternion', times, q[bi]));
     tracks.push(new THREE.VectorKeyframeTrack('Hips.position', times, pv));
-    out.push(new THREE.AnimationClip(c.name.replace(/[^\w ]/g, '') || 'Clip', c.dur, tracks));
+    out.push(new THREE.AnimationClip(name, c.dur, tracks));
+    used.add(name);
+  };
+  if (forBot) {
+    for (const action of Object.keys(botConfig.actions)) bake(assignedClip(action), 'FDFD_' + action, action);
+  }
+  for (const c of clips) {
+    if (!c.keys.length) continue;
+    const base = c.name.replace(/[^\w -]/g, '').trim() || 'Clip';
+    let name = base, i = 2;
+    while (used.has(name)) name = base + ' ' + i++;
+    bake(c, name);
   }
   return out;
 }
-function exportGLB() {
+function exportGLB(mode = 'generic') {
+  if (exporting) return;
+  const forBot = mode === 'test' || mode === 'apply';
+  if (forBot && missingBotActions().length) { updateBotExportStatus(); return; }
+  exporting = true;
+  $('app').inert = true;
+  playing = false;
+  $('playBtn').textContent = 'Play';
+  updateBotExportStatus();
+  rebuild(false);
   const savedPose = clone(state.pose), savedRoot = state.root.slice(), savedStyle = RS.style, savedView = RS.view;
   RS.style = 'realistic'; RS.view = 'shaded'; refreshMaterials();
-  let animations = [];
-  try { animations = buildAnimClips(); } catch (e) { toast('Animation bake failed: ' + e.message); }
-  applyPoseToBones(bones, lastRes.J, restPose(), [0, 0, 0]);   /* export the bind (T) pose so the rig is clean */
+  let animations;
   const swapped = [];
-  if (state.skinKind === 'skin') meshes.forEach(sm => { if (sm.userData.spec.kind === 'skin') {
-    const eg = skinExportGeo(sm.geometry), sc = lin(state.skin).multiplyScalar(0.8);
-    const em = new THREE.MeshStandardMaterial({ color: sc, vertexColors: true, normalMap: poreNormalTex(), normalScale: new THREE.Vector2(state.skinPore, state.skinPore), roughness: 0.55, metalness: 0, skinning: true });
-    swapped.push([sm, sm.geometry, sm.material, eg, em]); sm.geometry = eg; sm.material = em; } });
-  rigGroup.updateMatrixWorld(true);
-  const restore = () => { swapped.forEach(([sm, g0, m0, eg, em]) => { sm.geometry = g0; sm.material = m0; eg.dispose(); em.dispose(); }); RS.style = savedStyle; RS.view = savedView; refreshMaterials(); state.pose = savedPose; state.root = savedRoot; applyPoseNow(); };
+  const restore = () => {
+    swapped.forEach(([sm, g0, m0, eg, em]) => { sm.geometry = g0; sm.material = m0; eg.dispose(); em.dispose(); });
+    delete rigGroup.userData.fdfdBot;
+    RS.style = savedStyle; RS.view = savedView; refreshMaterials();
+    state.pose = savedPose; state.root = savedRoot; applyPoseNow();
+    exporting = false;
+    $('app').inert = false;
+    updateBotExportStatus();
+  };
   try {
+    animations = buildAnimClips(forBot);
+    if (forBot) rigGroup.userData.fdfdBot = { version: 1, slot: botConfig.slot, personality: botPersonality, height: state.height };
+    applyPoseToBones(bones, lastRes.J, restPose(), [0, 0, 0]);
+    if (state.skinKind === 'skin') meshes.forEach(sm => { if (sm.userData.spec.kind === 'skin') {
+      const eg = skinExportGeo(sm.geometry), sc = lin(state.skin).multiplyScalar(0.8);
+      const em = new THREE.MeshStandardMaterial({ color: sc, vertexColors: true, normalMap: poreNormalTex(), normalScale: new THREE.Vector2(state.skinPore, state.skinPore), roughness: 0.55, metalness: 0, skinning: true });
+      swapped.push([sm, sm.geometry, sm.material, eg, em]); sm.geometry = eg; sm.material = em;
+    } });
+    rigGroup.updateMatrixWorld(true);
     new THREE.GLTFExporter().parse(rigGroup, res => {
-      download(new Blob([res], { type: 'model/gltf-binary' }), 'mannequin.glb');
-      toast(animations.length ? `Saved mannequin.glb with skeleton and ${animations.length} animation${animations.length > 1 ? 's' : ''}` : 'Saved mannequin.glb with skeleton (no keyframes yet)');
       restore();
+      if (mode === 'apply') {
+        const error = window.frameElement?.fdfdSaveBot?.(res);
+        toast(typeof error !== 'string' ? 'Could not save the bot in Field Day.' : error || 'Saved. Return to Field Day and choose Play DEV Test Match.');
+      } else {
+        const filename = forBot ? 'fdfd-bunny-test.glb' : 'mannequin.glb';
+        download(new Blob([res], { type: 'model/gltf-binary' }), filename);
+        toast('Saved ' + filename);
+      }
     }, { binary: true, animations, onlyVisible: true });
   } catch (e) { restore(); toast('Export failed: ' + e.message); }
 }
@@ -3034,16 +3228,16 @@ function startRecording() {
   seek(0); recording.start(); playing = true; $('playBtn').textContent = 'Pause'; toast('Recording one pass of the clip...');
 }
 function stopRecording() { if (recording && recording.state !== 'inactive') recording.stop(); }
-function designJSON() { return { v: 1, state, render: RS, clips, atts: atts.filter(a => !a.imported).map(a => ({ type: a.type, bone: a.bone, pos: a.pos, rot: a.rot, scale: a.scale, sx: a.sx, sy: a.sy, sz: a.sz, color: a.color })) }; }
+function designJSON() { return { v: 1, state, render: RS, clips, botPersonality, botConfigured: !!botConfig, atts: atts.filter(a => !a.imported).map(a => ({ type: a.type, bone: a.bone, pos: a.pos, rot: a.rot, scale: a.scale, sx: a.sx, sy: a.sy, sz: a.sz, color: a.color })) }; }
 function loadDesign(d) {
   state = Object.assign(newState(), d.state); state.pose = ensurePose(state.pose); Object.assign(RS, d.render || {}); RS.quality = +RS.quality;
-  clips = d.clips && d.clips.length ? d.clips : [{ name: 'Clip 1', dur: 2, loop: true, keys: [] }]; clips.forEach(c => c.keys.forEach(k => ensurePose(k.pose))); ci = 0; selKey = -1; T = 0;
+  restoreClipSetup(d); ci = 0; selKey = -1; T = 0;
   while (atts.length) removeAtt(atts[0].id);
   (d.atts || []).forEach(s => { if (!WEAPONS[s.type]) return; addPrimitive(s.type, s.bone); const a = atts[atts.length - 1]; Object.assign(a, s); refreshAttachment(a); });
   setLighting(); setPlatform(); setBackground(); setEnv(); camera.fov = RS.fov; camera.updateProjectionMatrix();
   fillClipSel(); drawTrack(); rebuild(false); renderTab();
 }
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ state, render: RS, clips })); } catch (e) {} }
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ state, render: RS, clips, botPersonality, botConfigured: !!botConfig })); } catch (e) {} }
 
 /* ---------------- boot ---------------- */
 window.addEventListener('DOMContentLoaded', async () => {
@@ -3051,12 +3245,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   initScene();
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-    if (s && s.state && s.state.pose) { state = Object.assign(newState(), s.state); state.pose = ensurePose(state.pose); Object.assign(RS, s.render || {}); RS.quality = +RS.quality; if (s.clips && s.clips.length) clips = s.clips; clips.forEach(c => c.keys.forEach(k => ensurePose(k.pose))); setLighting(); setPlatform(); setBackground(); camera.fov = RS.fov; camera.updateProjectionMatrix(); }
+    if (s && s.state && s.state.pose) { state = Object.assign(newState(), s.state); state.pose = ensurePose(state.pose); Object.assign(RS, s.render || {}); RS.quality = +RS.quality; restoreClipSetup(s); setLighting(); setPlatform(); setBackground(); camera.fov = RS.fov; camera.updateProjectionMatrix(); }
   } catch (e) {}
-  $('resetBtn').onclick = () => { if (!confirm('Start over with a blank mannequin? Saved keyframes will be cleared.')) return; state = newState(); clips = [{ name: 'Clip 1', dur: 2, loop: true, keys: [] }]; ci = 0; selKey = -1; T = 0; fillClipSel(); drawTrack(); queueRebuild(false); renderTab(); save(); };
+  $('resetBtn').onclick = () => { if (!confirm('Start over with a blank mannequin? Saved keyframes will be cleared.')) return; state = newState(); clips = freshClips(); botPersonality = botConfig?.slot; ci = 0; selKey = -1; T = 0; fillClipSel(); drawTrack(); queueRebuild(false); renderTab(); save(); };
   document.querySelectorAll('[data-frame]').forEach(b => b.onclick = () => frame(b.dataset.frame));
   $('turnBtn').onclick = () => { RS.turntable = !RS.turntable; $('turnBtn').classList.toggle('on', RS.turntable); };
-  $('shotBtn').onclick = snapshot; $('glbBtn').onclick = exportGLB; $('vidBtn').onclick = startRecording;
+  $('shotBtn').onclick = snapshot; $('glbBtn').onclick = () => exportGLB(); $('vidBtn').onclick = startRecording;
   $('saveBtn').onclick = () => { download(new Blob([JSON.stringify(designJSON(), null, 1)], { type: 'application/json' }), 'mannequin_project.json'); toast('Saved mannequin_project.json'); };
   $('loadBtn').onclick = () => $('jsonIn').click();
   $('jsonIn').onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { loadDesign(JSON.parse(rd.result)); toast('Project loaded'); } catch (x) { toast('Could not read that project file'); } }; rd.readAsText(f); e.target.value = ''; };

@@ -1,0 +1,122 @@
+extends RefCounted
+
+const ROSTER := preload("res://character_roster.gd")
+const SLOT := 5
+const FILE := "user://dev_bunny_cosplay.glb"
+const MAX_BYTES := 40 * 1024 * 1024
+const ACTIONS := {
+	"Idle": "Idle",
+	"Walk": "Walk",
+	"Run": "Run",
+	"Crouch": "Crouch idle",
+	"CrouchWalk": "Crouch walk",
+	"Climb": "Ladder climb",
+	"Fire": "Fire",
+	"CrouchFire": "Crouched fire",
+	"Reload": "Reload",
+	"CrouchReload": "Crouched reload",
+	"Hit": "Tagged",
+	"CrouchHit": "Tagged while crouched",
+	"Eliminated": "Eliminated / respawning",
+}
+const LOOPS := ["Idle", "Walk", "Run", "Crouch", "CrouchWalk", "Climb"]
+
+var scene: PackedScene
+var personality := SLOT
+var height := 1.5
+
+static func editor_config() -> Dictionary:
+	var profiles := []
+	for profile in ROSTER.PROFILES:
+		profiles.append({"outfit": profile[0], "name": profile[2], "description": profile[3]})
+	return {"slot": SLOT, "profiles": profiles, "actions": ACTIONS, "loops": LOOPS}
+
+func load_saved() -> String:
+	var file := FileAccess.open(FILE, FileAccess.READ)
+	if file == null:
+		return "No saved replacement. The original Bunny Cosplay is active."
+	if file.get_length() > MAX_BYTES:
+		return "The saved GLB exceeds 40 MB."
+	return import_glb(file.get_buffer(file.get_length()), false)
+
+func import_glb(bytes: PackedByteArray, persist: bool = true) -> String:
+	if bytes.size() < 20 or bytes.size() > MAX_BYTES or bytes.decode_u32(0) != 0x46546c67:
+		return "Choose an FDFD bot GLB under 40 MB."
+	if bytes.decode_u32(4) != 2 or bytes.decode_u32(8) != bytes.size() or bytes.decode_u32(16) != 0x4e4f534a:
+		return "The GLB header is invalid."
+	var json_length := bytes.decode_u32(12)
+	if json_length > bytes.size() - 20:
+		return "The GLB is incomplete."
+	var json = JSON.parse_string(bytes.slice(20, 20 + json_length).get_string_from_utf8())
+	if not json is Dictionary:
+		return "The GLB metadata could not be read."
+	var profile := {}
+	for node in json.get("nodes", []):
+		if node is Dictionary and node.get("extras") is Dictionary:
+			var extra = node.extras.get("fdfdBot")
+			if extra is Dictionary:
+				profile = extra
+				break
+	if profile.get("version") != 1 or profile.get("slot") != SLOT:
+		return "Use Export Test Bot in the Character Editor for the Bunny Cosplay slot."
+	var profile_index := int(profile.get("personality", -1))
+	var model_height := float(profile.get("height", 0.0))
+	if profile_index < 0 or profile_index >= ROSTER.PROFILES.size() or model_height < 0.8 or model_height > 3.0:
+		return "The bot personality or height is invalid."
+
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	if document.append_from_buffer(bytes, "", state) != OK:
+		return "Godot could not import this GLB."
+	var model := document.generate_scene(state, 30.0, false)
+	if model == null:
+		return "Godot could not create the bot model."
+	var players := model.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty() or model.find_children("*", "Skeleton3D", true, false).is_empty():
+		model.free()
+		return "The GLB needs a skeleton and animation tracks."
+	var animation_player := players[0] as AnimationPlayer
+	for action in ACTIONS:
+		var clip := StringName("FDFD_" + action)
+		if not animation_player.has_animation(clip) or animation_player.get_animation(clip).get_track_count() == 0:
+			model.free()
+			return "The GLB is missing the %s animation." % ACTIONS[action]
+		animation_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR if action in LOOPS else Animation.LOOP_NONE
+	var bundle := PackedScene.new()
+	var pack_error := bundle.pack(model)
+	model.free()
+	if pack_error != OK:
+		return "The imported bot could not be prepared for the match."
+	if persist:
+		var error := save_glb(bytes)
+		if not error.is_empty():
+			return error
+	scene = bundle
+	personality = profile_index
+	height = model_height
+	return ""
+
+func save_glb(bytes: PackedByteArray) -> String:
+	var temp := FILE + ".tmp"
+	var file := FileAccess.open(temp, FileAccess.WRITE)
+	if file == null:
+		return "The test replacement could not be saved on this device."
+	file.store_buffer(bytes)
+	var error := file.get_error()
+	file.close()
+	if error != OK or DirAccess.rename_absolute(temp, FILE) != OK:
+		DirAccess.remove_absolute(temp)
+		return "The test replacement could not be saved on this device."
+	if OS.has_feature("web"):
+		JavaScriptBridge.force_fs_sync()
+	return ""
+
+func restore_original() -> String:
+	if FileAccess.file_exists(FILE) and DirAccess.remove_absolute(FILE) != OK:
+		return "The saved test replacement could not be removed."
+	if OS.has_feature("web"):
+		JavaScriptBridge.force_fs_sync()
+	scene = null
+	personality = SLOT
+	height = 1.5
+	return ""
