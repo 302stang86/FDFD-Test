@@ -247,7 +247,13 @@ func _ready() -> void:
 	create_loss_popup(overlay)
 	bot_ai = BOT_AI.new(self, difficulty)
 	bot_ai.bake_map()
-	await get_tree().physics_frame
+	var navigation_map := bot_ai.nav_region.get_navigation_map()
+	for frame in range(12):
+		await get_tree().physics_frame
+		if NavigationServer3D.map_get_iteration_id(navigation_map) == 0:
+			continue
+		if NavigationServer3D.map_get_closest_point_owner(navigation_map, Vector3.ZERO).is_valid():
+			break
 	await get_tree().physics_frame
 	start_match()
 	if not mobile_mode and not OS.has_feature("web") and DisplayServer.get_name() != "headless":
