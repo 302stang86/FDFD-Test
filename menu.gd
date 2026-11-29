@@ -685,7 +685,7 @@ func open_dev() -> void:
 		dialog.hide()
 		dialog.queue_free()
 		play_match(dev_bot))
-	var restore := menu_button(form, "Restore Original Bunny Cosplay", func():
+	var restore := menu_button(form, "Restore Default Bunny Cosplay", func():
 		dev_bot_status = dev_bot.restore_original()
 		refresh_dev_status(status, test)
 		dialog.reset_size())
@@ -701,7 +701,7 @@ func refresh_dev_status(status: Label, test: Button) -> void:
 	if not dev_bot_status.is_empty():
 		status.text = dev_bot_status
 	elif dev_bot.scene == null:
-		status.text = "Original Bunny Cosplay. Save a test bot from the Character Editor to run a test match."
+		status.text = "Default Bunny Cosplay. Save a test bot from the Character Editor to run a test match."
 	else:
 		status.text = "Bunny Cosplay test replacement · %s personality" % ROSTER.profile(dev_bot.personality)[2]
 
