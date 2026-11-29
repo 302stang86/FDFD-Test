@@ -1579,32 +1579,70 @@ function buildClothMH(S, res) {
     if (b === 7 || b === 11) return S.gloves === 'long' ? 0.01 : (along(v, b === 7 ? 7 : 11, b === 7 ? 8 : 12) - 0.82) * J[b === 7 ? 8 : 12].distanceTo(J[b === 7 ? 7 : 11]);
     if (S.gloves === 'long' && (b === 6 || b === 10)) return (0.42 - armT(v)) * armLen(P[v * 3] > 0 ? 1 : -1);
     return OUT; }, 0.0035, { fab: 'leather' });
-  /* ---- tactical body armor ---- */
+  /* Structured vest panels sit outside the body and transfer its rig weights. */
   const arm = S.armor;
-  if (arm && arm !== 'none') {
-    const ap = { pk: 'armorPattern', ck2: 'armorColor2', fk: 'armorFabric' };
-    shellF('Armor', 'armorColor', v => { const b = dom(v), x = Math.abs(P[v * 3]), y = P[v * 3 + 1];
-      if (!(torsoBone(b) || b === 5 || b === 9 || b === 6 || b === 10)) return OUT;
-      const xl = J6x - 0.075 * H * sstepF(J6y - 0.10 * H, J6y - 0.015 * H, y);
-      return Math.min(xl - x, y - Y(0.585), neckF(v, 0.035)); }, 0.024, ap);
-    const plate = (front) => v => { const b = dom(v), x = Math.abs(P[v * 3]), y = P[v * 3 + 1], z = P[v * 3 + 2];
-      if (!torsoBone(b) || (front ? z < J2z : z > J2z)) return OUT;
-      const cx = 0.082 * H, cy0 = Y(0.700), hy = 0.052 * H, dx = cx - x, dy = hy - Math.abs(y - cy0), r = 0.02 * H; let d = Math.min(dx, dy);
-      if (dx < r && dy < r) d = Math.min(d, r - Math.hypot(r - dx, r - dy)); return d; };
-    shellF('ArmorPlateF', 'armorColor', plate(true), 0.040, Object.assign({ sh: 0.62 }, ap));
-    shellF('ArmorPlateB', 'armorColor', plate(false), 0.040, Object.assign({ sh: 0.62 }, ap));
-    if (arm === 'pouches' || arm === 'heavy') { /* cummerbund + magazine pouches */
-      shellF('ArmorBelt', 'armorColor', v => torsoBone(dom(v)) ? Math.min(P[v * 3 + 1] - Y(0.585), Y(0.618) - P[v * 3 + 1]) : OUT, 0.030, Object.assign({ sh: 0.85 }, ap));
+  let vest = null;
+  if ((arm && arm !== 'none') || S.kitChest) {
+    const padded = !arm || arm === 'none';
+    const color = padded ? 'kitPadColor' : 'armorColor';
+    const detail = padded ? { tex: false } : { pk: 'armorPattern', ck2: 'armorColor2', fk: 'armorFabric' };
+    const hem = Math.max(waist + 0.004 * H, J[1].y - 0.018 * H);
+    const shoulder = J[3].y - 0.026 * H;
+    const top = shoulder - 0.042 * H;
+    const halfWidth = clamp(J6x * 0.95, 0.084 * H, 0.112 * H);
+    const thick = (padded ? 0.046 : 0.062) * H;
+    const layer = Math.max(0.023, T?.o || 0) * k;
+    let front = -Infinity, back = Infinity;
+    for (let v = 0; v < NB; v++) {
+      const y = P[v * 3 + 1], x = Math.abs(P[v * 3]);
+      if (torsoBone(dom(v)) && y > hem && y < shoulder && x < halfWidth) {
+        front = Math.max(front, P[v * 3 + 2]);
+        back = Math.min(back, P[v * 3 + 2]);
+      }
+    }
+    front = (Number.isFinite(front) ? front : J2z) + layer + 0.009 * H;
+    back = (Number.isFinite(back) ? back : J2z) - layer - 0.009 * H;
+    vest = { hem, top, front, back, halfWidth };
+
+    // The supporting vest layers cross the shoulders and close around both sides.
+    shellF('VestShoulders', color, v => {
+      const bone = dom(v), x = Math.abs(P[v * 3]), y = P[v * 3 + 1];
+      if (!(torsoBone(bone) || [5, 9, 6, 10].includes(bone))) return OUT;
+      return Math.min(x - 0.043 * H, J6x - 0.009 * H - x, y - top + 0.035 * H, neckF(v, 0.01));
+    }, 0.029, detail);
+    const rectangle = (width, height, depth, radius) => {
+      const w = width / 2, h = height / 2, q = new THREE.Shape();
+      q.moveTo(-w + radius, -h);
+      q.lineTo(w - radius, -h); q.quadraticCurveTo(w, -h, w, -h + radius);
+      q.lineTo(w, h - radius); q.quadraticCurveTo(w, h, w - radius, h);
+      q.lineTo(-w + radius, h); q.quadraticCurveTo(-w, h, -w, h - radius);
+      q.lineTo(-w, -h + radius); q.quadraticCurveTo(-w, -h, -w + radius, -h);
+      return new THREE.ExtrudeGeometry(q, {depth, bevelEnabled:false, curveSegments:4});
+    };
+    for (const [name, z] of [['Front', front - thick], ['Back', back]]) {
+      const panel = rectangle(halfWidth * 2, top - hem, thick, 0.012 * H);
+      panel.translate(0, (top + hem) / 2, z);
+      addSkinned(panel, 'Vest' + name, { ck: color, ...detail });
+    }
+    const overlap = 0.007 * H;
+    for (const side of [-1, 1]) {
+      const closure = rectangle(front - back + overlap * 2, 0.048 * H, 0.015 * H, 0.008 * H);
+      closure.rotateY(Math.PI / 2);
+      closure.translate(side * halfWidth - 0.0075 * H, hem + 0.032 * H, (front + back) / 2);
+      addSkinned(closure, 'VestSideClosure', { ck: color, sh: 0.8, ...detail });
+    }
+    const zip = new THREE.BoxGeometry(0.004 * H, top - hem - 0.024 * H, 0.003 * H);
+    zip.translate(0, (top + hem) / 2, front + 0.0015 * H);
+    addSkinned(zip, 'VestFrontClosure', { kind: 'hard', c: '#333842', tex: false, fab: 'none' });
+    if (arm === 'pouches' || arm === 'heavy') {
+      for (const x of [-0.072, -0.024, 0.024, 0.072]) {
+        const pouch = rectangle(0.038 * H, 0.049 * H, 0.015 * H, 0.006 * H);
+        pouch.translate(x * H, hem + 0.032 * H, front);
+        addSkinned(pouch, 'ArmorPouch', { ck: color, sh: 0.78, ...detail });
+      }
     }
   }
 
-  if (arm === 'pouches' || arm === 'heavy') {
-    const fz = (x, y) => { let z = -1; for (let v = 0; v < NB; v++) if (torsoBone(dom(v)) && Math.abs(P[v * 3] - x) < 0.02 * H && Math.abs(P[v * 3 + 1] - y) < 0.03 * H) z = Math.max(z, P[v * 3 + 2]); return z; };
-    const gs = [], py = Y(0.612);
-    for (const x of [-0.088, -0.045, 0.045, 0.088]) { const bx = new THREE.BoxGeometry(0.036 * H, 0.05 * H, 0.016 * H); const z = fz(x * H, py) + 0.038 * k + 0.008 * H; bx.translate(x * H, py, z); gs.push(bx); }
-    const mrg = THREE.BufferGeometryUtils.mergeBufferGeometries(gs.map(g => { const n = g.toNonIndexed(); for (const kk of Object.keys(n.attributes)) if (kk !== 'position') n.deleteAttribute(kk); return n; })); mrg.setIndex(Array.from({ length: mrg.attributes.position.count }, (_, i) => i));
-    rigidB(mrg, 'ArmorPouches', { kind: 'cloth', ck: 'armorColor', pk: 'armorPattern', ck2: 'armorColor2', fk: 'armorFabric', sh: 0.8, double: true }, 1);
-  }
   if (arm === 'heavy') {
     for (const s of [1, -1]) { const g = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5); g.scale(0.04 * H, 0.03 * H, 0.04 * H); g.translate(J[s > 0 ? 6 : 10].x + s * 0.004 * H, J[6].y + 0.006 * H, J[6].z); rigidB(g, 'ArmorPad' + (s > 0 ? 'L' : 'R'), { kind: 'cloth', ck: 'armorColor', pk: 'armorPattern', ck2: 'armorColor2', fk: 'armorFabric', sh: 0.8, double: true }, s > 0 ? 6 : 10); }
     const c = new THREE.CylinderGeometry(0.052 * H, 0.062 * H, 0.03 * H, 24, 1, true); c.translate(0, J[3].y - 0.006 * H, J[3].z + 0.004 * H); rigidB(c, 'ArmorCollar', { kind: 'cloth', ck: 'armorColor', pk: 'armorPattern', ck2: 'armorColor2', fk: 'armorFabric', sh: 0.8, double: true }, 2);
@@ -1655,11 +1693,6 @@ function buildClothMH(S, res) {
       rigidB(pod, 'PaintPod', { ck: 'kitPadColor', tex: false, fab: 'none', kind: 'hard' }, 0);
     }
   }
-  if (S.kitChest) {
-    const front = zSurf(0, Y(0.698), true, frontSet) ?? J[2].z;
-    shape('PaintballChestProtector', 'kitPadColor', 2, new THREE.Vector3(0, Y(0.694), front + 0.016 * H), [0.22, 0.16, 0.060]);
-  }
-
   /* ---- patch / name tape and graphic / logo (image decals on the chest or back) ---- */
   for (const slot of ['patch', 'gfx']) {
     const gx = slot === 'gfx', ptex = patchCanvas(S, slot);
@@ -1668,6 +1701,25 @@ function buildClothMH(S, res) {
     const sleeve = pos2 === 'sleeveL' || pos2 === 'sleeveR', sleeveBone = pos2 === 'sleeveL' ? 6 : 10;
     const sleeveCenter = J[sleeveBone].clone().lerp(J[sleeveBone + 1], 0.29);
     const cx0 = sleeve ? sleeveCenter.x : pos2 === 'chestL' ? 0.07 * H : pos2 === 'chestR' ? -0.07 * H : 0, cy0 = sleeve ? sleeveCenter.y : pos2 === 'belly' ? Y(0.625) : back ? Y(gx ? 0.725 : 0.74) : Y(gx && pos2 === 'chestC' ? 0.722 : 0.742), zoff = (sleeve ? (T ? T.o + 0.009 : 0.007) : arm && arm !== 'none' ? 0.043 : (T ? T.o + 0.008 + (gx ? 0.003 : 0) : 0.006));
+    if (vest && !sleeve && pos2 !== 'belly') {
+      const width = Math.min(pw, vest.halfWidth * 1.8);
+      const height = Math.min(ph, (vest.top - vest.hem) * 0.78);
+      const x = clamp(cx0, -vest.halfWidth + width / 2, vest.halfWidth - width / 2);
+      const y = clamp(cy0, vest.hem + height / 2, vest.top - height / 2);
+      const plane = new THREE.PlaneGeometry(width, height, 4, 4);
+      if (back) plane.rotateY(Math.PI);
+      plane.translate(x, y, back ? vest.back - 0.002 * H : vest.front + 0.003 * H);
+      addSkinned(plane, gx ? 'VestGraphic' : 'VestPatch', { ck: 'topColor', tex: false, decal: slot });
+      const geo = parts[parts.length - 1].geo;
+      const positions = geo.attributes.position;
+      const uv = new Float32Array(positions.count * 2);
+      for (let vertex = 0; vertex < positions.count; vertex++) {
+        uv[vertex * 2] = (back ? -1 : 1) * (positions.getX(vertex) - x) / width + 0.5;
+        uv[vertex * 2 + 1] = (positions.getY(vertex) - y) / height + 0.5;
+      }
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      continue;
+    }
     const uvf = (x, y) => [((back ? -1 : 1) * (x - cx0)) / pw + 0.5, (y - cy0) / ph + 0.5];
     const sizeBefore = parts.length;
     shellF(gx ? 'Graphic' : 'Patch', 'topColor', v => { const b = dom(v); if ((sleeve ? b !== sleeveBone || !T || T.sl < 0 : !torsoBone(b)) || (back ? P[v * 3 + 2] > J2z : P[v * 3 + 2] < J2z)) return OUT; return Math.min(pw / 2 - Math.abs(P[v * 3] - cx0), ph / 2 - Math.abs(P[v * 3 + 1] - cy0)); }, zoff, { tex: false, decal: gx ? 'gfx' : 'patch' });
@@ -3245,7 +3297,7 @@ function tickWardrobePreview(dt) {
 function wardrobeChecks() {
   const hints = [];
   if (state.glasses === 'paintmask' && ['ninja','army','fire'].includes(state.headgear)) hints.push('Use the close view to check mask clearance under the headwear.');
-  if (state.kitChest && state.armor !== 'none') hints.push('The chest protector and armor overlap. Preview from the side or use one layer.');
+  if (state.armor !== 'none') hints.push('Rotate the vest and preview Crouch to check the shoulder and waist fit.');
   if (state.bottom === 'paintball' || state.kitPadKnees) hints.push('Preview Crouch and Climb to check knee-pad and boot clearance.');
   if (state.patchSrc !== 'none' || state.gfxSrc !== 'none') hints.push('Check patches and numbers at match distance.');
   return hints.length ? hints.join(' ') : 'Preview the outfit in motion and at match distance.';
@@ -3336,7 +3388,7 @@ function tabClothes(body) {
   add(body, K_('kitPodBelt','Paintball pod belt'));
   add(body, C_('kitPadColor','Pads and pod color',PAL.cloth), state, null, null);
   add(body, H_('Tactical body armor'));
-  add(body, S_('armor', 'Armor', [['none', 'None'], ['carrier', 'Plate carrier'], ['pouches', 'Plate carrier with pouches'], ['heavy', 'Heavy (pads, collar, pouches)']]));
+  add(body, S_('armor', 'Armor', [['none', 'None'], ['carrier', 'Kevlar-style vest'], ['pouches', 'Kevlar-style vest with pouches'], ['heavy', 'Heavy (pads, collar, pouches)']]));
   add(body, C_('armorColor', 'Armor color', PAL.cloth), state, null, null); add(body, S_('armorPattern', 'Armor pattern', [['solid', 'Solid'], ['woodland', 'Woodland camo'], ['multicam', 'Multi-terrain camo'], ['desert', 'Desert camo'], ['urban', 'Urban camo'], ['snow', 'Snow camo'], ['digital', 'Digital camo'], ['tiger', 'Tiger stripe camo'], ['flecktarn', 'Fleck camo'], ['stripes', 'Stripes'], ['plaid', 'Plaid'], ['checker', 'Checkerboard'], ['polka', 'Polka dots'], ['hazard', 'Hazard bands'], ['custom', 'Custom image (upload)']])); add(body, C_('armorColor2', 'Pattern color', PAL.cloth), state, null, null); upBtn(body, 'armorPattern'); add(body, S_('armorFabric', 'Fabric', [['none', 'Smooth'], ['plain', 'Cotton (plain weave)'], ['twill', 'Twill'], ['denim', 'Denim'], ['ripstop', 'Ripstop nylon'], ['knit', 'Knit / jersey'], ['leather', 'Leather']]));
   add(body, H_('Hats and eyewear'));
   add(body, S_('headgear', 'Headgear', [['none', 'None'], ['fire', 'Fire helmet'], ['hardhat', 'Hard hat'], ['army', 'Army helmet'], ['police', 'Police cap'], ['cap', 'Baseball cap'], ['beanie', 'Beanie'], ['cowboy', 'Cowboy hat'], ['tophat', 'Top hat'], ['ninja', 'Ninja hood'], ['bunny', 'Bunny ears'], ['bucket', 'Bucket hat'], ['beret', 'Beret'], ['headband', 'Headband'], ['bandana', 'Bandana'], ['visor', 'Visor'], ['headphones', 'Headphones']]));
