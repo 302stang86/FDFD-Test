@@ -139,7 +139,17 @@ func register(bot: CharacterBody3D, team: int, index: int, skin: int) -> void:
 	bot.get_meta("paint_sprite").update_motion(bot_state.facing, 0.0, 0.0)
 
 func remove(bot: CharacterBody3D) -> void:
+	var removed: BotState = states.get(bot)
 	states.erase(bot)
+	if removed == null:
+		return
+	var report: Dictionary = team_reports.get(removed.team, {})
+	if report.get("observer") == bot:
+		team_reports.erase(removed.team)
+	for state: BotState in states.values():
+		if state.target == bot:
+			state.target = null
+			state.think_left = 0.0
 
 func heard(source_team: int, point: Vector3, radius: float) -> void:
 	for bot in states:
@@ -279,7 +289,7 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 			team_reports[state.team] = {"point": state.memory, "remaining": 3.0, "observer": bot}
 	elif team_reports.has(state.team):
 		var report: Dictionary = team_reports[state.team]
-		var observer := report.get("observer") as CharacterBody3D
+		var observer = report.get("observer")
 		if is_instance_valid(observer) and observer != bot and bot.position.distance_to(observer.position) < 26.0:
 			state.memory = report["point"]
 			state.memory_left = maxf(state.memory_left, float(report["remaining"]))
