@@ -497,6 +497,7 @@ func build_stage() -> void:
 	var backdrop := SubViewportContainer.new()
 	backdrop.stretch = true
 	backdrop.stretch_shrink = 2
+	backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	backdrop.self_modulate = Color(0.74, 0.79, 0.94, 0.34)
 	stage_area.add_child(backdrop)
@@ -571,9 +572,9 @@ func stage_camera(parent: Node, layer: int) -> Camera3D:
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.cull_mask = layer
-	camera.position = Vector3(0, 0.94, 5.2)
+	camera.position = Vector3(0, 1.02, 5.2)
 	parent.add_child(camera)
-	camera.look_at(Vector3(0, 0.70, 0))
+	camera.look_at(Vector3(0, 0.78, 0))
 	camera.make_current()
 	return camera
 
@@ -636,7 +637,7 @@ func layout_showcase(animate := false) -> void:
 	if showcase_camera == null or outfits == null or lineup.is_empty():
 		return
 	var aspect := stage.size.x / maxf(stage.size.y, 1.0)
-	showcase_camera.size = maxf(1.69, 1.02 / maxf(aspect, 0.45))
+	showcase_camera.size = maxf(1.84, 1.12 / maxf(aspect, 0.45))
 	lineup_camera.size = showcase_camera.size
 	if lineup_tween != null:
 		lineup_tween.kill()
