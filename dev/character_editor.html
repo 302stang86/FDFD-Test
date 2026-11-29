@@ -1885,6 +1885,7 @@ function skinExportGeo(geo) {
 const $ = id => document.getElementById(id);
 const SAVE_KEY = 'fd_mannequin_studio_v1';
 const botConfig = JSON.parse(document.getElementById('fdfdBotConfig').textContent);
+let botSlot = botConfig?.slot;
 let botPersonality = botConfig?.slot;
 let exporting = false;
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -2056,8 +2057,9 @@ function restoreClipSetup(project) {
   clips = Array.isArray(project.clips) && project.clips.length ? project.clips : freshClips();
   clips.forEach(c => c.keys.forEach(k => ensurePose(k.pose)));
   if (botConfig) {
+    botSlot = Number.isInteger(project.botSlot) && botConfig.profiles[project.botSlot] ? project.botSlot : botConfig.slot;
     botPersonality = Number.isInteger(project.botPersonality) && botConfig.profiles[project.botPersonality]
-      ? project.botPersonality : botConfig.slot;
+      ? project.botPersonality : botSlot;
     if (!project.botConfigured) fillMissingBotClips();
   }
 }
@@ -2079,6 +2081,21 @@ const OUTFITS = {
   'Ninja': { top: 'long', topColor: '#17171f', topPattern: 'solid', bottom: 'pants', bottomColor: '#17171f', bottomPattern: 'solid', shoes: 'sneakers', shoeColor: '#17171f', soleColor: '#17141c', laceColor: '#17141c', gloves: 'gloves', gloveColor: '#17171f', belt: 'belt', beltColor: '#d92b2b', headgear: 'ninja', headColor: '#17171f' },
   'Police': { top: 'long', topColor: '#1d2a4a', topPattern: 'solid', bottom: 'pants', bottomColor: '#171f36', bottomPattern: 'solid', shoes: 'boots', shoeColor: '#14141a', soleColor: '#17141c', laceColor: '#17141c', gloves: 'none', belt: 'belt', beltColor: '#14141a', headgear: 'police', headColor: '#1d2a4a' },
   'Tactical': { top: 'long', topColor: '#2b2e31', topPattern: 'urban', bottom: 'pants', bottomColor: '#2b2e31', bottomPattern: 'urban', shoes: 'boots', shoeColor: '#17171b', soleColor: '#17141c', laceColor: '#17141c', gloves: 'gloves', gloveColor: '#17171b', belt: 'belt', beltColor: '#17171b', armor: 'heavy', armorColor: '#25282b', armorPattern: 'solid', headgear: 'army', headColor: '#2b2e31', glasses: 'sun' }
+};
+
+const ROSTER_LOOKS = {
+  'Army fatigues': { ...OUTFITS.Army, build: 0.56, muscle: 0.49 },
+  'Ninja': { ...OUTFITS.Ninja, build: 0.34, hair: 'none' },
+  'Clown': { ...OUTFITS.Casual, topColor: '#db354b', topSplit: 'raglan', topColorB: '#ffdb57', bottomColor: '#38268a', bottomPattern: 'polka', bottomColor2: '#e8c94b', headgear: 'tophat', headColor: '#522552', hairColor: '#e34a24' },
+  'Firefighter': { ...OUTFITS.Firefighter, topColor: '#b69a60', bottomColor: '#a08858', topSplit: 'hoop', topColorB: '#e8e663', bottomStripe: 'double', stripeColor: '#e8e663', topZip: 'zip' },
+  'Police officer': { ...OUTFITS.Police, patchSrc: 'shield', patchText: 'FDFD' },
+  'Robot': { ...OUTFITS.Tactical, skinKind: 'metal', skin: '#a5b6bc', hair: 'none', topColor: '#657e86', bottomColor: '#62767e', armorColor: '#879ba2', headColor: '#687f87', glasses: 'goggles', lensColor: '#36cce9' },
+  'Emo': { ...OUTFITS.Casual, top: 'hoodie', topColor: '#27202e', bottomColor: '#24202a', headgear: 'none', hairColor: '#221829', shoeColor: '#29222d', build: 0.3 },
+  'Patchwork Jester': { ...OUTFITS.Casual, top: 'tunic', topColor: '#61415e', topSplit: 'raglan', topColorB: '#af6645', bottomPattern: 'checker', bottomColor: '#392341', bottomColor2: '#a97753', headgear: 'beret', headColor: '#7f3b4f' },
+  'Trail Scout': { ...OUTFITS.Army, topColor: '#9d7d55', topPattern: 'solid', bottomColor: '#585a3a', bottomPattern: 'solid', headgear: 'bucket', headColor: '#ab8d60', armor: 'none', pack: 'small', packColor: '#60513d' },
+  'Wraprunner': { ...OUTFITS.Ninja, topColor: '#a2927a', bottomColor: '#716658', headColor: '#c5b49e', beltColor: '#584c40', topSplit: 'hoop', topColorB: '#c2b29a', bottomStripe: 'double', stripeColor: '#b7a38a' },
+  'Revenant': { ...OUTFITS.Army, skin: '#82927d', topColor: '#586650', bottomColor: '#3a4236', armorColor: '#474c43', clothWear: 0.85, clothDirt: 0.55, clothAge: 0.65, postSlump: 0.4 },
+  'Armored Sentinel': { ...OUTFITS.Tactical, topColor: '#4b505a', armorColor: '#575d69', glasses: 'goggles', lensColor: '#ffa523', shoulderW: 1.09, build: 0.65 }
 };
 
 /* ---------------- state ---------------- */
@@ -2683,7 +2700,28 @@ function updateBotExportStatus() {
   $('restoreBotClips').hidden = !missing.length;
 }
 function tabBot(body) {
-  body.appendChild(mkEl('div', 'h', 'Replace ' + botConfig.profiles[botConfig.slot].outfit));
+  body.appendChild(mkEl('div', 'h', 'Roster replacement'));
+  const slotLabel = mkEl('label', 'ctl', 'Replace operative');
+  const slots = mkEl('select');
+  slots.replaceChildren(...botConfig.profiles.map((profile, index) => new Option(profile.outfit, index)));
+  slots.value = botSlot;
+  slotLabel.appendChild(slots);
+  body.appendChild(slotLabel);
+  slots.onchange = () => {
+    botSlot = botPersonality = Number(slots.value);
+    renderTab();
+    save();
+  };
+  const look = ROSTER_LOOKS[botConfig.profiles[botSlot].outfit];
+  if (look) {
+    const load = mkEl('button', 'btn', 'Load default design');
+    load.onclick = () => {
+      if (!confirm('Load this operative’s default design and starter animations?')) return;
+      loadDesign({ state: Object.assign(newState(), look), botSlot, botPersonality });
+      save();
+    };
+    body.appendChild(load);
+  }
   const label = mkEl('label', 'ctl', 'Personality');
   const profiles = mkEl('select');
   profiles.id = 'botPersonality';
@@ -3039,6 +3077,14 @@ function upBtn(body, slot) {
 function tabClothes(body) {
   body.appendChild(makeCtl(H_('Outfit presets')));
   chips(body, Object.keys(OUTFITS).map(k => [k, k]), k => { Object.assign(state, OUTFITS['None'], OUTFITS[k]); queueRebuild(false); renderTab(); save(); });
+  add(body, H_('Field Day roster looks'));
+  chips(body, Object.keys(ROSTER_LOOKS).map(name => [name, name]), name => {
+    const pose = state.pose, root = state.root;
+    state = Object.assign(newState(), ROSTER_LOOKS[name], { pose, root });
+    queueRebuild(false);
+    renderTab();
+    save();
+  });
   body.appendChild(mkEl('div', 'note', 'Clothing is cut from the current body and bound to the same skeleton, so it fits every body type and bends with every pose and animation. Patterns, fabric weave and patches are baked into real image textures, so they export in the GLB. Uploaded images stay in this browser session only.'));
   add(body, H_('Top'));
   add(body, S_('top', 'Style', [['none', 'None'], ['tee', 'T-shirt'], ['long', 'Long sleeve'], ['tank', 'Tank top'], ['vest', 'Vest'], ['coat', 'Jacket / turnout coat'], ['crop', 'Crop top'], ['croptank', 'Crop tank'], ['tunic', 'Long tee / tunic'], ['sweater', 'Sweater'], ['turtle', 'Turtleneck'], ['hoodie', 'Hoodie']]));
@@ -3201,7 +3247,7 @@ async function exportGLB(mode = 'generic') {
     progress.textContent = 'Baking animation clips…';
     await paintProgress();
     const animations = await buildAnimClips(forBot);
-    if (forBot) rigGroup.userData.fdfdBot = { version: 1, slot: botConfig.slot, personality: botPersonality, height: state.height };
+    if (forBot) rigGroup.userData.fdfdBot = { version: 1, slot: botSlot, personality: botPersonality, height: state.height };
     applyPoseToBones(bones, lastRes.J, restPose(), [0, 0, 0]);
     if (state.skinKind === 'skin') meshes.forEach(sm => { if (sm.userData.spec.kind === 'skin') {
       const eg = skinExportGeo(sm.geometry), sc = lin(state.skin).multiplyScalar(0.8);
@@ -3231,7 +3277,7 @@ async function exportGLB(mode = 'generic') {
       if (typeof error !== 'string' || error) throw new Error(error || 'Could not save the bot in Field Day.');
       toast('Saved. Return to Field Day and choose Play DEV Test Match.');
     } else {
-      const filename = forBot ? 'fdfd-bunny-test.glb' : 'mannequin.glb';
+      const filename = forBot ? 'fdfd-' + botConfig.profiles[botSlot].outfit.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-test.glb' : 'mannequin.glb';
       download(new Blob([glb], { type: 'model/gltf-binary' }), filename);
       toast('Saved ' + filename);
     }
@@ -3268,7 +3314,7 @@ function startRecording() {
   seek(0); recording.start(); playing = true; $('playBtn').textContent = 'Pause'; toast('Recording one pass of the clip...');
 }
 function stopRecording() { if (recording && recording.state !== 'inactive') recording.stop(); }
-function designJSON() { return { v: 1, state, render: RS, clips, botPersonality, botConfigured: !!botConfig, atts: atts.filter(a => !a.imported).map(a => ({ type: a.type, bone: a.bone, pos: a.pos, rot: a.rot, scale: a.scale, sx: a.sx, sy: a.sy, sz: a.sz, color: a.color })) }; }
+function designJSON() { return { v: 1, state, render: RS, clips, botSlot, botPersonality, botConfigured: !!botConfig, atts: atts.filter(a => !a.imported).map(a => ({ type: a.type, bone: a.bone, pos: a.pos, rot: a.rot, scale: a.scale, sx: a.sx, sy: a.sy, sz: a.sz, color: a.color })) }; }
 function loadDesign(d) {
   state = Object.assign(newState(), d.state); state.pose = ensurePose(state.pose); Object.assign(RS, d.render || {}); RS.quality = +RS.quality;
   restoreClipSetup(d); ci = 0; selKey = -1; T = 0;
@@ -3277,7 +3323,7 @@ function loadDesign(d) {
   setLighting(); setPlatform(); setBackground(); setEnv(); camera.fov = RS.fov; camera.updateProjectionMatrix();
   fillClipSel(); drawTrack(); rebuild(false); renderTab();
 }
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ state, render: RS, clips, botPersonality, botConfigured: !!botConfig })); } catch (e) {} }
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ state, render: RS, clips, botSlot, botPersonality, botConfigured: !!botConfig })); } catch (e) {} }
 
 /* ---------------- boot ---------------- */
 window.addEventListener('DOMContentLoaded', async () => {
@@ -3287,7 +3333,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (s && s.state && s.state.pose) { state = Object.assign(newState(), s.state); state.pose = ensurePose(state.pose); Object.assign(RS, s.render || {}); RS.quality = +RS.quality; restoreClipSetup(s); setLighting(); setPlatform(); setBackground(); camera.fov = RS.fov; camera.updateProjectionMatrix(); }
   } catch (e) {}
-  $('resetBtn').onclick = () => { if (!confirm('Start over with a blank mannequin? Saved keyframes will be cleared.')) return; state = newState(); clips = freshClips(); botPersonality = botConfig?.slot; ci = 0; selKey = -1; T = 0; fillClipSel(); drawTrack(); queueRebuild(false); renderTab(); save(); };
+  $('resetBtn').onclick = () => { if (!confirm('Start over with a blank mannequin? Saved keyframes will be cleared.')) return; state = newState(); clips = freshClips(); botSlot = botPersonality = botConfig?.slot; ci = 0; selKey = -1; T = 0; fillClipSel(); drawTrack(); queueRebuild(false); renderTab(); save(); };
   document.querySelectorAll('[data-frame]').forEach(b => b.onclick = () => frame(b.dataset.frame));
   $('turnBtn').onclick = () => { RS.turntable = !RS.turntable; $('turnBtn').classList.toggle('on', RS.turntable); };
   $('shotBtn').onclick = snapshot; $('glbBtn').onclick = () => exportGLB(); $('vidBtn').onclick = startRecording;

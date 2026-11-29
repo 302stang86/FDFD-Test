@@ -33,8 +33,8 @@ var stains: Array[MeshInstance3D] = []
 
 func setup(skin: int, allied: bool, replacement: DEV_BOT = null) -> void:
 	skin_id = skin
-	if replacement == null and skin == DEV_BOT.SLOT:
-		replacement = DEV_BOT.bundled()
+	if replacement == null:
+		replacement = DEV_BOT.bundled(skin)
 	if replacement != null:
 		model = Node3D.new()
 		add_child(model)

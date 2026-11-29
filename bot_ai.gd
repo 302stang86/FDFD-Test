@@ -48,6 +48,7 @@ class BotState:
 	var tactic_refresh := 0.0
 	var hide_hold := 0.0
 	var hide_cooldown := 0.0
+	var jump_left := 0.0
 	var climbing := false
 	var climb_left := 0.0
 	var flank_goal := Vector3.INF
@@ -163,6 +164,7 @@ func hit(bot: CharacterBody3D, from: Vector3) -> void:
 	bot_state.last_threat = from
 	bot_state.tactic.clear()
 	bot_state.climbing = false
+	bot.get_meta("paint_sprite").set_climbing(false)
 	bot_state.hide_hold = 0.0
 	bot_state.hide_cooldown = 2.5
 	bot.set_meta("tactical_hidden", false)
@@ -196,6 +198,7 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	state.reposition_left -= delta
 	state.reaction_left -= delta
 	state.shot_left -= delta
+	state.jump_left = maxf(0.0, state.jump_left - delta)
 	state.cover_refresh -= delta
 	state.hide_left -= delta
 	if state.reload_left > 0.0:
@@ -221,7 +224,7 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 		return
 	var concealed := kind == "hide" and bot.position.distance_to(position) < 0.80
 	if concealed and not bot.get_meta("tactical_hidden", false):
-		state.hide_hold = 3.5
+		state.hide_hold = 5.0 + clampf(float(state.personality[6]), -0.8, 1.4)
 		state.path.clear()
 		var toward_threat := state.memory - bot.position
 		toward_threat.y = 0.0
@@ -230,7 +233,7 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	if concealed and state.hide_hold <= 0.0:
 		concealed = false
 		state.tactic.clear()
-		state.hide_cooldown = 3.5
+		state.hide_cooldown = 2.0
 	bot.set_meta("tactical_hidden", concealed)
 	var under_cover := concealed or (hiding and bot.position.distance_to(state.cover) < 1.05)
 	arena.set_bot_crouch(bot, under_cover)
@@ -245,7 +248,7 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 		if concealed and state.ammo < ammo_before:
 			bot.set_meta("tactical_hidden", false)
 			state.tactic.clear()
-			state.hide_cooldown = 3.5
+			state.hide_cooldown = 2.0
 	follow_path(bot, state, delta)
 
 func tick_climb(bot: CharacterBody3D, state: BotState, delta: float) -> void:
@@ -320,9 +323,9 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 		var kinds: Array[String] = []
 		if state.action == "cover" or state.action == "retreat":
 			kinds.append("cover")
-		if not visible and state.hide_cooldown <= 0.0 and state.role in [Role.FLANKER, Role.GUARD]:
+		if not visible and state.hide_cooldown <= 0.0:
 			kinds.append("hide")
-		if state.role == Role.MARKSMAN and state.action != "retreat" and state.reload_left <= 0.0:
+		if state.action in ["search", "flank", "engage"] and state.reload_left <= 0.0:
 			kinds.append("climb")
 		state.tactic = tactical_nodes.evaluate(bot, nav_region.get_navigation_map(), focus, kinds,
 			1.0 + float(state.personality[6]) * 0.3, 1.0 + float(state.personality[5]) * 0.25,
@@ -344,7 +347,7 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 				state.cover_focus = focus
 				state.cover_refresh = 1.65
 				if previous != state.action:
-					state.hide_left = 0.7
+					state.hide_left = randf_range(1.4, 2.8)
 			destination = state.cover
 			if not retreat and state.reload_left <= 0.0 and state.hide_left <= 0.0 and state.peek.is_finite():
 				destination = state.peek
@@ -387,7 +390,7 @@ func choose_action(bot: CharacterBody3D, state: BotState, visible: bool) -> Stri
 		"search": 2.5 if not visible else -1.0,
 		"engage": 3.6 if visible else 0.0,
 		"flank": (3.35 if state.role == Role.FLANKER else 1.2) + camper * 4.0 + minf(allies, 2) * 0.4 + float(state.personality[5]),
-		"cover": 0.65 + float(state.personality[6]) + (6.0 if state.reload_left > 0.0 else 0.0) + (4.0 if state.reposition_left > 0.0 else 0.0),
+		"cover": (2.7 if visible else 1.1) + float(state.personality[6]) * 1.45 + (0.8 if wounded else 0.0) + (6.0 if state.reload_left > 0.0 else 0.0) + (4.0 if state.reposition_left > 0.0 else 0.0),
 		"retreat": (4.8 if wounded and (state.reposition_left > -2.0 or state.visible_count > 1) else 0.0) + pressure * 2.6,
 	}
 	var best := "search"
@@ -514,7 +517,16 @@ func follow_path(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 		state.facing = state.facing.lerp(face.normalized(), clampf(delta * 8.0, 0.0, 1.0)).normalized()
 	elif not travel.is_zero_approx():
 		state.facing = travel
-	var speed := 1.7 if bot.get_meta("crouched") else (3.35 if state.role == Role.RUSHER else 2.7)
+	var crouching: bool = bot.get_meta("crouched")
+	var sprinting := not crouching and (state.action in ["flank", "retreat", "cover"] or state.role == Role.RUSHER)
+	var speed := 1.7 if crouching else (4.65 if sprinting else 2.7)
+	if sprinting and bot.is_on_floor() and state.jump_left <= 0.0 and not travel.is_zero_approx():
+		var ahead := travel * 0.95
+		if bot.test_move(bot.global_transform, ahead):
+			var raised := bot.global_transform.translated(Vector3.UP * 0.65)
+			if not bot.test_move(bot.global_transform, Vector3.UP * 0.65) and not bot.test_move(raised, ahead):
+				bot.velocity.y = 4.2
+				state.jump_left = 1.2
 	bot.velocity.x = travel.x * speed
 	bot.velocity.z = travel.z * speed
 	bot.velocity.y -= 12.0 * delta
@@ -541,9 +553,9 @@ func fire(bot: CharacterBody3D, state: BotState) -> void:
 	if state.burst_left <= 0:
 		state.burst_left = randi_range(2, 4) if state.marker == 0 else 1
 	state.burst_left -= 1
-	state.shot_left = maxf(float(arena.SHOT_INTERVALS[state.marker]), 0.22) * randf_range(1.04, 1.32)
+	state.shot_left = maxf(float(arena.SHOT_INTERVALS[state.marker]), 0.22 / arena.FIRE_RATE_MULTIPLIER) * randf_range(1.04, 1.32)
 	if state.burst_left == 0:
-		state.shot_left += randf_range(0.45, 0.88)
+		state.shot_left += randf_range(0.45, 0.88) / arena.FIRE_RATE_MULTIPLIER
 	state.ammo -= 1
 	if state.ammo == 0:
 		state.reload_left = arena.RELOAD_TIMES[state.marker]
