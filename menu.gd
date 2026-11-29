@@ -685,13 +685,13 @@ func open_dev() -> void:
 		dialog.hide()
 		dialog.queue_free()
 		play_match(dev_bot))
-	var restore := menu_button(form, "Restore Default Bunny Cosplay", func():
+	var restore := menu_button(form, "Restore Default Operative", func():
 		dev_bot_status = dev_bot.restore_original()
 		refresh_dev_status(status, test)
 		dialog.reset_size())
 	if not OS.has_feature("web"):
 		menu_button(form, "Import Test Bot GLB", func(): pick_test_bot(status, test))
-	restore.tooltip_text = "Remove the local Bunny Cosplay replacement."
+	restore.tooltip_text = "Remove the local roster replacement."
 	refresh_dev_status(status, test)
 	add_child(dialog)
 	dialog.popup_centered()
@@ -701,13 +701,13 @@ func refresh_dev_status(status: Label, test: Button) -> void:
 	if not dev_bot_status.is_empty():
 		status.text = dev_bot_status
 	elif dev_bot.scene == null:
-		status.text = "Default Bunny Cosplay. Save a test bot from the Character Editor to run a test match."
+		status.text = "Default roster. Save a test bot from the Character Editor to run a test match."
 	else:
-		status.text = "Bunny Cosplay test replacement · %s personality" % ROSTER.profile(dev_bot.personality)[2]
+		status.text = "%s test replacement · %s personality" % [ROSTER.profile(dev_bot.slot)[0], ROSTER.profile(dev_bot.personality)[2]]
 
 func pick_test_bot(status: Label, test: Button) -> void:
 	var picker := FileDialog.new()
-	picker.title = "Import Bunny Cosplay test bot"
+	picker.title = "Import roster test bot"
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.add_filter("*.glb", "Field Day test bot")

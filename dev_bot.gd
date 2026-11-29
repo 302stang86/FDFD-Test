@@ -22,24 +22,25 @@ const ACTIONS := {
 }
 const LOOPS := ["Idle", "Walk", "Run", "Crouch", "CrouchWalk", "Climb"]
 
-static var bundled_checked := false
-static var bundled_bot
+static var bundled_models: Dictionary = {}
 
 var scene: PackedScene
+var slot := SLOT
 var personality := SLOT
 var height := 1.5
 
-static func bundled():
-	if not bundled_checked:
-		bundled_checked = true
+static func bundled(skin: int = SLOT):
+	if skin < 0 or skin >= ROSTER.PROFILES.size():
+		return null
+	if not bundled_models.has(skin):
 		var candidate := new()
-		var compressed := FileAccess.get_file_as_bytes(BUNDLED_FILE)
+		var path := BUNDLED_FILE if skin == SLOT else "res://assets/models/roster/%d.glb.gz" % skin
+		var compressed := FileAccess.get_file_as_bytes(path)
 		var error := candidate.import_glb(compressed.decompress_dynamic(MAX_BYTES, FileAccess.COMPRESSION_GZIP), false)
-		if error.is_empty():
-			bundled_bot = candidate
-		else:
-			push_warning("Default Bunny Cosplay model could not be loaded: " + error)
-	return bundled_bot
+		bundled_models[skin] = candidate if error.is_empty() and candidate.slot == skin else null
+		if bundled_models[skin] == null:
+			push_warning("Default model could not be loaded for %s: %s" % [ROSTER.profile(skin)[0], error])
+	return bundled_models[skin]
 
 static func editor_config() -> Dictionary:
 	var profiles := []
@@ -50,7 +51,7 @@ static func editor_config() -> Dictionary:
 func load_saved() -> String:
 	var file := FileAccess.open(FILE, FileAccess.READ)
 	if file == null:
-		return "No saved DEV replacement. The default Bunny Cosplay is active."
+		return "No saved DEV replacement. Default roster models are active."
 	if file.get_length() > MAX_BYTES:
 		return "The saved GLB exceeds 40 MB."
 	return import_glb(file.get_buffer(file.get_length()), false)
@@ -73,8 +74,9 @@ func import_glb(bytes: PackedByteArray, persist: bool = true) -> String:
 			if extra is Dictionary:
 				profile = extra
 				break
-	if profile.get("version") != 1 or profile.get("slot") != SLOT:
-		return "Use Export Test Bot in the Character Editor for the Bunny Cosplay slot."
+	var target_slot := int(profile.get("slot", -1))
+	if profile.get("version") != 1 or target_slot < 0 or target_slot >= ROSTER.PROFILES.size():
+		return "Use Export Test Bot in the Character Editor and choose a roster slot."
 	var profile_index := int(profile.get("personality", -1))
 	var model_height := float(profile.get("height", 0.0))
 	if profile_index < 0 or profile_index >= ROSTER.PROFILES.size() or model_height < 0.8 or model_height > 3.0:
@@ -108,6 +110,7 @@ func import_glb(bytes: PackedByteArray, persist: bool = true) -> String:
 		if not error.is_empty():
 			return error
 	scene = bundle
+	slot = target_slot
 	personality = profile_index
 	height = model_height
 	return ""
@@ -133,6 +136,7 @@ func restore_original() -> String:
 	if OS.has_feature("web"):
 		JavaScriptBridge.force_fs_sync()
 	scene = null
+	slot = SLOT
 	personality = SLOT
 	height = 1.5
 	return ""

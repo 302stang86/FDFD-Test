@@ -7,8 +7,6 @@ signal room_changed(in_room: bool)
 
 const ROSTER := preload("res://character_roster.gd")
 const BOT_MODEL := preload("res://bot_model.gd")
-const DEV_BOT := preload("res://dev_bot.gd")
-const MODELS := preload("res://character_models.gd")
 
 const BROWSER_CLIENT := """
 
@@ -390,12 +388,10 @@ func update_seat(seat: Dictionary, skin: int, title: String, detail: String) -> 
 	for child in seat.model.get_children():
 		seat.model.remove_child(child)
 		child.queue_free()
-	if skin == DEV_BOT.SLOT:
-		var bunny := BOT_MODEL.new()
-		seat.model.add_child(bunny)
-		bunny.setup(skin, false)
-	elif skin >= 0:
-		seat.model.add_child(MODELS.make(skin))
+	if skin >= 0:
+		var operative := BOT_MODEL.new()
+		seat.model.add_child(operative)
+		operative.setup(skin, false)
 	seat.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func field(placeholder: String) -> LineEdit:

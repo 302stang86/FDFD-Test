@@ -289,7 +289,7 @@ func actor(point: Vector3, is_bot: bool = false, team: int = 0, skin: int = 0) -
 		body.set_meta("crouched", false)
 		var sprite := BOT_MODEL.new()
 		body.add_child(sprite)
-		sprite.setup(skin, team == 0, dev_bot if skin == DEV_BOT.SLOT else null)
+		sprite.setup(skin, team == 0, dev_bot if dev_bot != null and skin == dev_bot.slot else null)
 		body.set_meta("paint_sprite", sprite)
 	else:
 		body.set_script(PLAYER_BODY)
@@ -444,8 +444,8 @@ func start_match() -> void:
 	var skins := range(ROSTER.PROFILES.size())
 	skins.shuffle()
 	if dev_bot != null:
-		skins.erase(DEV_BOT.SLOT)
-		skins.push_front(DEV_BOT.SLOT)
+		skins.erase(dev_bot.slot)
+		skins.push_front(dev_bot.slot)
 	if online_client != null:
 		opponent = actor(locations[1], true, 1, opponent_skin)
 		opponent_target = opponent.position
@@ -985,7 +985,7 @@ func remaining_opponents() -> int:
 	return count
 
 func bot_personality(skin: int) -> int:
-	return dev_bot.personality if dev_bot != null and skin == DEV_BOT.SLOT else skin
+	return dev_bot.personality if dev_bot != null and skin == dev_bot.slot else skin
 
 func damage_bot(bot: CharacterBody3D, from: Vector3, scoring_team: int) -> void:
 	var remaining := int(bot.get_meta("health")) - 1
