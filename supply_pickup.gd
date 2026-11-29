@@ -14,6 +14,8 @@ var age := 0.0
 var velocity := Vector3.ZERO
 var landed := false
 var model := Node3D.new()
+var landing_marker: MeshInstance3D
+var marker_material: StandardMaterial3D
 
 func setup(serial: int, item: int, origin: Vector3) -> void:
 	id = serial
@@ -72,6 +74,7 @@ func setup(serial: int, item: int, origin: Vector3) -> void:
 	label.visibility_range_end = 17.0
 	label.visibility_range_end_margin = 3.0
 	model.add_child(label)
+	build_landing_marker()
 
 func advance(delta: float, space: PhysicsDirectSpaceState3D, actors: Array[RID]) -> void:
 	age += delta
@@ -91,8 +94,45 @@ func advance(delta: float, space: PhysicsDirectSpaceState3D, actors: Array[RID])
 				position += normal * 0.15
 				var slope := Vector3(normal.x, 0, normal.z).normalized()
 				velocity = slope * 2.2 + Vector3.DOWN * 1.2
+	update_landing_marker(space, actors)
 	model.rotation.y = age * 0.9
 	model.position.y = sin(age * 3.0) * (0.07 if landed else 0.028)
+
+func build_landing_marker() -> void:
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.69
+	ring.outer_radius = 0.78
+	ring.rings = 32
+	ring.ring_segments = 6
+	landing_marker = MeshInstance3D.new()
+	landing_marker.mesh = ring
+	landing_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	marker_material = StandardMaterial3D.new()
+	marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	marker_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	marker_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	landing_marker.material_override = marker_material
+	add_child(landing_marker)
+	landing_marker.top_level = true
+	landing_marker.hide()
+
+func update_landing_marker(space: PhysicsDirectSpaceState3D, actors: Array[RID]) -> void:
+	if landed:
+		landing_marker.hide()
+		return
+	var ray := PhysicsRayQueryParameters3D.create(global_position, Vector3(global_position.x, -2.0, global_position.z), 1, actors)
+	var hit := space.intersect_ray(ray)
+	landing_marker.visible = not hit.is_empty()
+	if hit.is_empty():
+		return
+	var normal: Vector3 = hit["normal"]
+	var point: Vector3 = hit["position"]
+	var side := normal.cross(Vector3.FORWARD if absf(normal.z) < 0.95 else Vector3.RIGHT).normalized()
+	var pulse := 0.5 + sin(age * 9.0) * 0.5
+	var radius := lerpf(0.91, 1.13, pulse)
+	var axes := Basis(side * radius, normal * 0.22, side.cross(normal) * radius)
+	landing_marker.global_transform = Transform3D(axes, point + normal * 0.035)
+	marker_material.albedo_color = Color(1.0, 0.76, 0.26, lerpf(0.48, 0.91, pulse))
 
 func material(tint: Color, glow := 0.0) -> StandardMaterial3D:
 	var paint := StandardMaterial3D.new()

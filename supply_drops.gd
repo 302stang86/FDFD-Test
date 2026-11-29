@@ -14,6 +14,8 @@ var next_drop := FIRST_DROP
 var serial := 0
 var last_online_id := 0
 var last_point := -1
+var last_kind := -1
+var item_pool: Array[int] = []
 var notice := ""
 var notice_left := 0.0
 
@@ -27,6 +29,8 @@ func reset() -> void:
 	drops.clear()
 	next_drop = FIRST_DROP
 	last_point = -1
+	last_kind = -1
+	item_pool.clear()
 	serial = 0
 	last_online_id = 0
 	notice_left = 0.0
@@ -105,7 +109,7 @@ func update_drops(delta: float) -> void:
 				point = (point + randi_range(1, points.size() - 1)) % points.size()
 			last_point = point
 			serial += 1
-			var item := randi_range(0, PICKUP.NAMES.size() - 1)
+			var item := next_item()
 			var origin := points[point]
 			spawn(serial, item, origin)
 			if arena.online_client != null:
@@ -126,6 +130,17 @@ func update_drops(delta: float) -> void:
 					arena.online_client.send(JSON.stringify({"g": [id, 0 if collector == arena.player else 1]}))
 	for body in bodies:
 		tick_effects(body, delta)
+
+func next_item() -> int:
+	if item_pool.is_empty():
+		item_pool.assign(range(PICKUP.NAMES.size()))
+		item_pool.shuffle()
+		if item_pool.back() == last_kind:
+			var swap_index := randi_range(0, item_pool.size() - 2)
+			item_pool[-1] = item_pool[swap_index]
+			item_pool[swap_index] = last_kind
+	last_kind = item_pool.pop_back()
+	return last_kind
 
 func closest_collector(pickup: PICKUP, bodies: Array[CharacterBody3D], space: PhysicsDirectSpaceState3D, excluded: Array[RID]) -> CharacterBody3D:
 	var closest: CharacterBody3D
