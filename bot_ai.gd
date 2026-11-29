@@ -418,7 +418,7 @@ func visible_target(bot: CharacterBody3D, state: BotState) -> CharacterBody3D:
 		var distance := difference.length()
 		if candidate.get_meta("tactical_hidden", false) and distance > 3.0:
 			continue
-		if distance >= 31.0:
+		if distance >= arena.bot_sight_limit(end):
 			continue
 		if candidate == arena.player and arena.player.get("hiding") and distance > 5.0:
 			continue # hiding inside a prop: only spotted from close range
@@ -540,7 +540,7 @@ func fire(bot: CharacterBody3D, state: BotState) -> void:
 	var aim := state.target.position + Vector3.UP * (0.58 if (arena.crouched if state.target == arena.player else state.target.get_meta("crouched", false)) else 0.86)
 	var distance := origin.distance_to(aim)
 	var max_range := 29.0 if state.marker == 1 else 21.0
-	if distance > max_range or (state.marker == 2 and distance < 4.0):
+	if distance >= arena.bot_sight_limit(aim) or distance > max_range or (state.marker == 2 and distance < 4.0):
 		return
 	var hit: Dictionary = arena.trace(origin, aim, bot.get_rid())
 	if hit.get("collider") != state.target:

@@ -35,7 +35,7 @@ const BROWSER_CLIENT := """
   let connectTimer = null;
   let generation = 0;
   let pc = null, channel = null, peer = null, signaling = false;
-  let pose = null, shots = [], won = false, peerLoaded = false;
+  let pose = null, shots = [], won = false, peerLoaded = false, arenaConditions = null;
   const timed = (task, message, ms = 10000) => {
     let timer;
     return Promise.race([task, new Promise((_, reject) => {
@@ -95,7 +95,7 @@ const BROWSER_CLIENT := """
     if (pc) pc.close();
     pc = channel = null;
     signaling = false;
-    pose = null; shots = []; won = false; peerLoaded = false;
+    pose = null; shots = []; won = false; peerLoaded = false; arenaConditions = null;
     Object.assign(state, { code: '', mode: '', phase: '', guest: false, ready: false, otherReady: false, other: -1, connected: false, status });
   }
 
@@ -128,6 +128,8 @@ const BROWSER_CLIENT := """
       if (Array.isArray(message.s) && message.s.length === 7 && message.s.every(Number.isFinite) && shots.length < 24) shots.push(message.s);
       if (message.w === true) won = true;
       if (message.l === true) peerLoaded = true;
+      if (!seat.host && !arenaConditions && Array.isArray(message.a) && message.a.length === 2 &&
+          message.a.every(value => Number.isInteger(value) && value >= 0 && value <= 2)) arenaConditions = message.a;
     };
     if (link.readyState === "open") link.onopen();
   }
@@ -190,7 +192,7 @@ const BROWSER_CLIENT := """
   window.fieldDayRooms = {
     read() { return JSON.stringify(state); },
     take() {
-      const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded });
+      const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded, a: arenaConditions });
       shots = []; won = false;
       return packet;
     },

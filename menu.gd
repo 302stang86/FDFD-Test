@@ -8,6 +8,7 @@ const ARENA := preload("res://arena.tscn")
 const CHARACTER_PREVIEW := preload("res://bot_model.gd")
 const CROSSHAIR := preload("res://crosshair.gd")
 const MAP_FILE := "user://arenas.json"
+const CONDITIONS := preload("res://arena_conditions.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const DEV_ACCOUNT_EMAIL_HASH := "989a624e9f99da8294059ede331de09ab85bfacfad2544d21f22bb9e171c5d4e"
 const DEV_EDITOR_FILE := "res://dev/character_editor.html"
@@ -40,6 +41,8 @@ var markers: OptionButton
 var maps: OptionButton
 var mode_picker: OptionButton
 var ruleset_picker: OptionButton
+var daylight_picker: OptionButton
+var weather_picker: OptionButton
 var mobile_button: CheckButton
 var difficulty_picker: OptionButton
 var description: Label
@@ -177,6 +180,12 @@ func _ready() -> void:
 	build_aim_controls()
 	home = drawer_views["Arena"]
 	maps = picker("Map", [])
+	daylight_picker = picker("Time of day", ["Map default"] + CONDITIONS.TIMES)
+	weather_picker = picker("Weather", ["Map default"] + CONDITIONS.WEATHER)
+	daylight_picker.tooltip_text = "Applies to solo matches and online duels you host."
+	daylight_picker.select(saved_option("time_of_day", 0, daylight_picker.item_count))
+	weather_picker.tooltip_text = "Applies to solo matches and online duels you host."
+	weather_picker.select(saved_option("weather", 0, weather_picker.item_count))
 	refresh_maps()
 	add_button("Create a map", open_editor)
 	home = drawer_views["Match Rules"]
@@ -237,7 +246,7 @@ func _ready() -> void:
 	play.add_theme_font_size_override("font_size", 24)
 	play.add_theme_font_override("font", display_font)
 	play.custom_minimum_size.y = 56
-	for option in [outfits, markers, maps, mode_picker, difficulty_picker, ruleset_picker]:
+	for option in [outfits, markers, maps, mode_picker, difficulty_picker, ruleset_picker, daylight_picker, weather_picker]:
 		option.item_selected.connect(func(_index: int): save_match_setup())
 	outfits.item_selected.connect(func(_index: int): refresh_showcase())
 	refresh_showcase()
@@ -571,6 +580,8 @@ func save_match_setup() -> void:
 	settings.set_value("match", "ruleset", ruleset_picker.selected)
 	settings.set_value("match", "mobile", mobile_button.button_pressed)
 	settings.set_value("match", "map", maps.get_selected_metadata())
+	settings.set_value("match", "time_of_day", daylight_picker.selected)
+	settings.set_value("match", "weather", weather_picker.selected)
 	settings.save(CONFIG_FILE)
 	update_summary()
 
@@ -604,6 +615,8 @@ func play_match(replacement: DEV_BOT = null) -> void:
 	arena.marker_id = markers.selected
 	arena.outfit_color = Color(ROSTER.profile(outfits.selected)[1])
 	arena.map_id = maps.selected
+	arena.time_override = daylight_picker.selected - 1
+	arena.weather_override = weather_picker.selected - 1
 	arena.team_match = mode_picker.selected > 0
 	arena.six_vs_six = mode_picker.selected == 2
 	arena.timed_match = ruleset_picker.selected == 1
@@ -627,6 +640,9 @@ func play_online_match(host: bool, opponent_skin: int) -> void:
 	arena.opponent_skin = opponent_skin
 	arena.marker_id = markers.selected
 	arena.map_id = 1
+	if host:
+		arena.time_override = daylight_picker.selected - 1
+		arena.weather_override = weather_picker.selected - 1
 	arena.mobile_mode = mobile_button.button_pressed
 	arena.menu_requested.connect(return_home)
 	hide()

@@ -76,7 +76,11 @@ const LABELS := {
 	"chain_link_fence": ["Chain-link fence", "CL"],
 }
 
+const EFFECT_PROPS := preload("res://effect_props.gd")
+
 static func label_of(id: String) -> Array:
+	if EFFECT_PROPS.LABELS.has(id):
+		return EFFECT_PROPS.LABELS[id]
 	if EDITOR_PARTS.LABELS.has(id):
 		return [EDITOR_PARTS.LABELS[id], "Placeable terrain or structure piece"]
 	if LABELS.has(id):
@@ -86,7 +90,7 @@ static func label_of(id: String) -> Array:
 	return ENTER[id]["label"]
 
 static func catalog() -> Array:
-	return LABELS.keys() + CLIMB.keys() + ENTER.keys()
+	return LABELS.keys() + CLIMB.keys() + ENTER.keys() + EFFECT_PROPS.LABELS.keys()
 
 # Climbable props (ladder up to a standable top). parts: [kind, centre, size]; "cyl" size is (radius, height, radius).
 # ladder: face point (x, z) the ladder is on, outward normal (x, z), and the top height.
@@ -172,9 +176,16 @@ func scene_for(name: String) -> PackedScene:
 
 # Places one prop under `arena` and returns its root node. `height` lifts it off the ground (stacking)
 # and `scl` scales it uniformly.
-func place(arena: Node3D, name: String, at: Vector2, yaw: float, height: float = 0.0, scl: float = 1.0) -> Node3D:
+func place(arena: Node3D, name: String, at: Vector2, yaw: float, height: float = 0.0, scl: float = 1.0, preview_only := false) -> Node3D:
 	var node: Node3D
-	if EDITOR_PARTS.LABELS.has(name):
+	if EFFECT_PROPS.LABELS.has(name):
+		var effect := EFFECT_PROPS.new()
+		effect.position = Vector3(at.x, height, at.y)
+		effect.rotation.y = yaw
+		effect.build(name, preview_only)
+		arena.add_child(effect)
+		node = effect
+	elif EDITOR_PARTS.LABELS.has(name):
 		node = EDITOR_PARTS.build(name)
 		node.position = Vector3(at.x, 0.0, at.y)
 		node.rotation.y = yaw

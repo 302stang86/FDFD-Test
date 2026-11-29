@@ -28,6 +28,7 @@ const BOT_MODEL := preload("res://bot_model.gd")
 const ARENA_SCENERY := preload("res://arena_scenery.gd")
 const STREET_PROPS := preload("res://street_props.gd")
 const PLAYER_BODY := preload("res://player_body.gd")
+const CONDITIONS := preload("res://arena_conditions.gd")
 const MAP_LAYOUT := preload("res://map_layout.gd")
 const SPLAT_SECONDS := 4.0
 const PAINT_SPLAT := preload("res://paint_splat.gd")
@@ -122,6 +123,9 @@ var online_send_left := 0.0
 var opponent_target := Vector3.ZERO
 var has_opponent_pose := false
 var online_peer_loaded := false
+var online_conditions_received := false
+var weather_environment: Environment
+var weather_sun: DirectionalLight3D
 var bot_ai: BOT_AI
 var dev_bot: DEV_BOT
 var defeated_bots: Array[CharacterBody3D] = []
@@ -155,19 +159,36 @@ var cooldown := 0.0
 var outcome := ""
 var fire_requested := false
 
+var time_override := -1
+var weather_override := -1
+var time_of_day := 0
+var weather := 0
+var effect_lights: Array[Node] = []
+
+func bot_sight_limit(target: Vector3) -> float:
+	var illuminated := false
+	if time_of_day == 2:
+		for effect in effect_lights:
+			var falloff: float = effect.lamp.omni_range * 0.8
+			var source: Vector3 = effect.lamp.global_position
+			if source.distance_squared_to(target) > falloff * falloff:
+				continue
+			var ray := PhysicsRayQueryParameters3D.create(source, target, 1)
+			if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+				illuminated = true
+				break
+	return CONDITIONS.sight_limit(time_of_day, weather, illuminated)
+
 func _ready() -> void:
-	var environment := WorldEnvironment.new()
-	environment.environment = Environment.new()
-	environment.environment.background_mode = Environment.BG_COLOR
-	environment.environment.background_color = Color("#87a7bd")
-	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.environment.ambient_light_color = Color("#cad9ea")
-	environment.environment.ambient_light_energy = 0.65
-	add_child(environment)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -25, 0)
-	sun.shadow_enabled = true
-	add_child(sun)
+	time_of_day = CONDITIONS.setting(custom_layout, "time_of_day") if time_override < 0 else time_override
+	weather = CONDITIONS.setting(custom_layout, "weather") if weather_override < 0 else weather_override
+	var world := WorldEnvironment.new()
+	weather_environment = Environment.new()
+	world.environment = weather_environment
+	weather_sun = DirectionalLight3D.new()
+	CONDITIONS.apply(weather_environment, weather_sun, time_of_day, weather)
+	add_child(world)
+	add_child(weather_sun)
 
 	if map_id > URBAN_MAP:
 		arena_edge = MAP_LAYOUT.SIZES[MAP_LAYOUT.size_index(custom_layout)] * 0.5
@@ -211,6 +232,16 @@ func _ready() -> void:
 			var z := coordinates[1].to_int()
 			if absi(x) <= 20 and absi(z) <= 16:
 				STREET_PROPS.new().place_cell(self, Vector2(x, z), custom_layout[cell])
+
+	if online_client == null and map_id <= URBAN_MAP and time_of_day == 2:
+		var props := STREET_PROPS.new()
+		props.place(self, "burning_barrel", Vector2(-6.5, 24.0), 0.0)
+		props.place(self, "burning_barrel", Vector2(9.0, -23.0), 0.0)
+		props.place(self, "ground_flare", Vector2(-5.2, 4.8), 0.0)
+		props.place(self, "ground_flare", Vector2(5.7, -18.0), 0.0)
+	for effect in get_tree().get_nodes_in_group("effect_light"):
+		if is_ancestor_of(effect):
+			effect_lights.append(effect)
 
 	var scenery := ARENA_SCENERY.new()
 	add_child(scenery)
@@ -483,8 +514,8 @@ func start_match() -> void:
 	go_left = 0.0
 	update_countdown()
 	update_hud()
-	if online_client != null:
-		online_client.send(JSON.stringify({"l": true}))
+	if online_client != null and online_host:
+		online_client.send(JSON.stringify({"l": true, "a": [time_of_day, weather]}))
 
 func duel_spawn_points() -> Array[Vector3]:
 	var side := 1.0 if online_host else -1.0
@@ -523,7 +554,7 @@ func _physics_process(delta: float) -> void:
 		update_online_duel(delta)
 		if not outcome.is_empty():
 			return
-		if not online_peer_loaded:
+		if not online_peer_loaded or (not online_host and not online_conditions_received):
 			countdown_label.text = "Waiting…"
 			return
 	elif not has_controls and player_respawn_left <= 0.0:
@@ -714,12 +745,25 @@ func update_online_duel(delta: float) -> void:
 	if not packet is Dictionary:
 		return
 	online_peer_loaded = bool(packet.get("l", false))
+	if not online_host and not online_conditions_received:
+		var conditions = packet.get("a")
+		if conditions is Array and conditions.size() == 2:
+			time_of_day = CONDITIONS.setting({"time_of_day": conditions[0]}, "time_of_day")
+			weather = CONDITIONS.setting({"weather": conditions[1]}, "weather")
+			CONDITIONS.apply(weather_environment, weather_sun, time_of_day, weather)
+			online_conditions_received = true
 	online_send_left -= delta
 	if online_send_left <= 0.0:
 		online_send_left = 0.05
 		var point := player.position
 		var speed := Vector2(player.velocity.x, player.velocity.z).length()
-		online_client.send(JSON.stringify({"p": [point.x, point.y, point.z, player.rotation.y, int(crouched), speed]}))
+		var outgoing := {"p": [point.x, point.y, point.z, player.rotation.y, int(crouched), speed]}
+		if online_host:
+			outgoing["a"] = [time_of_day, weather]
+			outgoing["l"] = true
+		elif online_conditions_received:
+			outgoing["l"] = true
+		online_client.send(JSON.stringify(outgoing))
 	var pose = packet.get("p")
 	if pose is Array and pose.size() == 6:
 		var point := Vector3(pose[0], pose[1], pose[2])

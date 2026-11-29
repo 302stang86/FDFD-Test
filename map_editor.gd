@@ -14,6 +14,7 @@ signal map_saved(title: String, layout: Dictionary)
 signal map_deleted(title: String)
 signal test_requested(layout: Dictionary)
 
+const CONDITIONS := preload("res://arena_conditions.gd")
 const MAP_LAYOUT := preload("res://map_layout.gd")
 const STREET_PROPS := preload("res://street_props.gd")
 const URBAN_BORDER := preload("res://urban_border.gd")
@@ -26,6 +27,7 @@ const CATEGORIES := {
 	"Street furniture": ["hydrant", "trash_can", "bench", "planter", "hedge", "bus_stop", "vending_climb", "billboard", "gazebo", "fire_escape"],
 	"Climbable": ["container_20ft", "container_40ft", "dumpster_climb", "pallet_stairs", "jersey_stack", "retaining_wall", "transformer_climb", "planter_tier"],
 	"Hideouts (enterable)": ["porta_potty", "cargo_trailer", "container_interior", "dumpster_hideout", "bus_shelter_enclosed", "payphone_booth", "utility_cabinet", "construction_tent", "van_camper", "culvert"],
+	"Lighting & effects": ["ground_flare", "burning_barrel"],
 }
 const PLAYER_SPAWN := Vector2(0, 35)
 const BOT_SPAWNS := [Vector2(-30, -30), Vector2(30, -30), Vector2(0, -37), Vector2(-32, 8), Vector2(32, -8)]
@@ -39,6 +41,13 @@ var border_points := PackedVector2Array()
 var border_corner := -1
 var border_cursor := Vector2.ZERO
 var border_preview: Node3D
+var time_of_day := 0
+var weather := 0
+var daylight_picker: OptionButton
+var weather_picker: OptionButton
+var world_environment: Environment
+var overhead_environment: Environment
+var sun: DirectionalLight3D
 var editor_floor: BoxMesh
 var editor_grid: ImmediateMesh
 var editor_spawns: Node3D
@@ -123,18 +132,14 @@ func _ready() -> void:
 # --- world -----------------------------------------------------------------------------------
 
 func build_world() -> void:
-	var environment := WorldEnvironment.new()
-	environment.environment = Environment.new()
-	environment.environment.background_mode = Environment.BG_COLOR
-	environment.environment.background_color = Color("#6f879a")
-	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.environment.ambient_light_color = Color.WHITE
-	environment.environment.ambient_light_energy = 0.7
-	add_child(environment)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -25, 0)
-	sun.shadow_enabled = true
+	var world := WorldEnvironment.new()
+	world_environment = Environment.new()
+	overhead_environment = Environment.new()
+	world.environment = world_environment
+	add_child(world)
+	sun = DirectionalLight3D.new()
 	add_child(sun)
+	apply_conditions()
 	var floor_mesh := MeshInstance3D.new()
 	editor_floor = BoxMesh.new()
 	floor_mesh.mesh = editor_floor
@@ -267,6 +272,32 @@ func line_material() -> StandardMaterial3D:
 
 # --- UI --------------------------------------------------------------------------------------
 
+func apply_conditions() -> void:
+	CONDITIONS.apply(world_environment, sun, time_of_day, weather)
+	overhead_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	overhead_environment.ambient_light_color = world_environment.ambient_light_color.lerp(Color.WHITE, 0.55)
+	overhead_environment.ambient_light_energy = maxf(0.68, world_environment.ambient_light_energy)
+	if daylight_picker != null:
+		daylight_picker.select(time_of_day)
+		weather_picker.select(weather)
+
+func select_conditions(index: int, change_weather: bool) -> void:
+	checkpoint()
+	if change_weather:
+		weather = index
+	else:
+		time_of_day = index
+	apply_conditions()
+
+func conditions_picker(items: Array, field: String, change_weather: bool) -> OptionButton:
+	var options := OptionButton.new()
+	options.tooltip_text = field + " · Saved with the map and shown in the 3D preview"
+	options.accessibility_name = field
+	for label in items:
+		options.add_item(label)
+	options.item_selected.connect(select_conditions.bind(change_weather))
+	return options
+
 func build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -351,6 +382,13 @@ func build_ui() -> void:
 	size_picker.select(size_index)
 	size_picker.item_selected.connect(change_map_size)
 	left_box.add_child(size_picker)
+	var conditions_row := HBoxContainer.new()
+	left_box.add_child(conditions_row)
+	daylight_picker = conditions_picker(CONDITIONS.TIMES, "Time of day", false)
+	weather_picker = conditions_picker(CONDITIONS.WEATHER, "Weather", true)
+	conditions_row.add_child(daylight_picker)
+	conditions_row.add_child(weather_picker)
+	apply_conditions()
 	add_button(tools, "Clear border", clear_border)
 	wall_pick = OptionButton.new()
 	for key in MAP_LAYOUT.WALLS:
@@ -510,6 +548,9 @@ func mini_jump(local: Vector2) -> void:
 func update_mini() -> void:
 	if mini_camera == null:
 		return
+	var preview_environment := world_environment if top_down else overhead_environment
+	if mini_camera.environment != preview_environment:
+		mini_camera.environment = preview_environment
 	mini_panel.visible = mini_check.button_pressed
 	if not mini_panel.visible:
 		cam_marker.visible = false
@@ -590,7 +631,7 @@ func rebuild_ghost() -> void:
 	clear_ghost()
 	if place_id == "":
 		return
-	var node := STREET_PROPS.new().place(ghost_root, place_id, Vector2.ZERO, 0.0)
+	var node := STREET_PROPS.new().place(ghost_root, place_id, Vector2.ZERO, 0.0, 0.0, 1.0, true)
 	if node == null:
 		return
 	for child in node.find_children("*", "CollisionObject3D", true, false):
@@ -615,6 +656,9 @@ func toggle_view() -> void:
 	apply_camera()
 
 func apply_camera() -> void:
+	var preview_environment := overhead_environment if top_down else world_environment
+	if camera.environment != preview_environment:
+		camera.environment = preview_environment
 	if top_down:
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 		camera.size = zoom
@@ -830,7 +874,7 @@ func current_layout() -> Dictionary:
 	var outline := []
 	for point in border_points:
 		outline.append([point.x, point.y])
-	return {"version": 2, "objects": entities.duplicate(true), "size": size_index, "border": outline}
+	return {"version": 2, "objects": entities.duplicate(true), "size": size_index, "border": outline, "time_of_day": time_of_day, "weather": weather}
 
 func rebuild_all() -> void:
 	for child in layout_root.get_children():
@@ -861,6 +905,7 @@ func restore(snapshot: String) -> void:
 	entities = parsed["objects"]
 	size_index = MAP_LAYOUT.size_index(parsed)
 	border_points = MAP_LAYOUT.border_of(parsed)
+	load_conditions(parsed)
 	draft.clear()
 	rebuild_perimeter()
 	rebuild_all()
@@ -890,6 +935,7 @@ func new_map() -> void:
 	border_points.clear()
 	draft.clear()
 	size_index = 1
+	load_conditions({})
 	zoom = 70.0
 	rebuild_perimeter()
 	selection.clear()
@@ -897,10 +943,16 @@ func new_map() -> void:
 	name_edit.text = ""
 	rebuild_all()
 
+func load_conditions(layout: Dictionary) -> void:
+	time_of_day = CONDITIONS.setting(layout, "time_of_day")
+	weather = CONDITIONS.setting(layout, "weather")
+	apply_conditions()
+
 func load_layout(layout: Dictionary, title: String) -> void:
 	entities = MAP_LAYOUT.from_legacy(layout)["objects"]
 	size_index = MAP_LAYOUT.size_index(layout)
 	border_points = MAP_LAYOUT.border_of(layout)
+	load_conditions(layout)
 	draft.clear()
 	zoom = 70.0 if size_index == 1 else MAP_LAYOUT.SIZES[size_index] * 1.04
 	rebuild_perimeter()
