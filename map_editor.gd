@@ -16,7 +16,7 @@ signal test_requested(layout: Dictionary)
 
 const MAP_LAYOUT := preload("res://map_layout.gd")
 const STREET_PROPS := preload("res://street_props.gd")
-const HALF := 48.0
+const URBAN_BORDER := preload("res://urban_border.gd")
 const CATEGORIES := {
 	"Terrain & trees": ["grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak"],
 	"Building pieces": ["build_wall", "build_doorway", "build_floor", "build_roof"],
@@ -33,6 +33,16 @@ const BOT_SPAWNS := [Vector2(-30, -30), Vector2(30, -30), Vector2(0, -37), Vecto
 var saved_maps: Dictionary = {}
 var layout_builder := MAP_LAYOUT.new()
 var entities: Array = []
+var size_index := 1
+var map_half := 48.0
+var border_points := PackedVector2Array()
+var border_corner := -1
+var border_cursor := Vector2.ZERO
+var border_preview: Node3D
+var editor_floor: BoxMesh
+var editor_grid: ImmediateMesh
+var editor_spawns: Node3D
+var size_picker: OptionButton
 var built: Array = []
 var layout_root: Node3D
 var selection: Array[int] = []
@@ -126,31 +136,21 @@ func build_world() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 	var floor_mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(HALF * 2.0, 0.5, HALF * 2.0)
-	floor_mesh.mesh = box
+	editor_floor = BoxMesh.new()
+	floor_mesh.mesh = editor_floor
 	floor_mesh.position.y = -0.25
 	var floor_material := StandardMaterial3D.new()
 	floor_material.albedo_color = Color("#485842")
 	floor_mesh.material_override = floor_material
 	add_child(floor_mesh)
 	var grid := MeshInstance3D.new()
-	var lines := ImmediateMesh.new()
-	lines.surface_begin(Mesh.PRIMITIVE_LINES)
-	for step in range(-24, 25):
-		var value := step * 2.0
-		var major := step % 5 == 0
-		lines.surface_set_color(Color(1, 1, 1, 0.28 if major else 0.1))
-		lines.surface_add_vertex(Vector3(value, 0.03, -HALF))
-		lines.surface_add_vertex(Vector3(value, 0.03, HALF))
-		lines.surface_set_color(Color(1, 1, 1, 0.28 if major else 0.1))
-		lines.surface_add_vertex(Vector3(-HALF, 0.03, value))
-		lines.surface_add_vertex(Vector3(HALF, 0.03, value))
-	lines.surface_end()
-	grid.mesh = lines
+	editor_grid = ImmediateMesh.new()
+	grid.mesh = editor_grid
 	grid.material_override = line_material()
 	grid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(grid)
+	editor_spawns = Node3D.new()
+	add_child(editor_spawns)
 	for spawn_point in [PLAYER_SPAWN] + BOT_SPAWNS:
 		var marker := MeshInstance3D.new()
 		var disc := CylinderMesh.new()
@@ -163,7 +163,7 @@ func build_world() -> void:
 		paint.albedo_color = Color("#3b8bd9") if spawn_point == PLAYER_SPAWN else Color("#d9553b")
 		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		marker.material_override = paint
-		add_child(marker)
+		editor_spawns.add_child(marker)
 	layout_root = Node3D.new()
 	layout_root.name = "Layout"
 	add_child(layout_root)
@@ -196,6 +196,67 @@ func build_world() -> void:
 	cam_marker.add_child(arrow)
 	cam_marker.visible = false
 	add_child(cam_marker)
+	rebuild_perimeter()
+
+func rebuild_perimeter() -> void:
+	map_half = MAP_LAYOUT.SIZES[size_index] * 0.5
+	editor_floor.size = Vector3(map_half * 2.0, 0.5, map_half * 2.0)
+	editor_grid.clear_surfaces()
+	editor_grid.surface_begin(Mesh.PRIMITIVE_LINES)
+	var extent := floori(map_half / 2.0)
+	for step in range(-extent, extent + 1):
+		var value := step * 2.0
+		editor_grid.surface_set_color(Color(1, 1, 1, 0.28 if step % 5 == 0 else 0.1))
+		editor_grid.surface_add_vertex(Vector3(value, 0.03, -map_half))
+		editor_grid.surface_add_vertex(Vector3(value, 0.03, map_half))
+		editor_grid.surface_add_vertex(Vector3(-map_half, 0.03, value))
+		editor_grid.surface_add_vertex(Vector3(map_half, 0.03, value))
+	editor_grid.surface_end()
+	editor_spawns.scale = Vector3(map_half / 48.0, 1.0, map_half / 48.0)
+	editor_spawns.visible = border_points.is_empty()
+	focus = focus.clamp(Vector2(-map_half, -map_half), Vector2(map_half, map_half))
+	if size_picker != null:
+		size_picker.select(size_index)
+		var was_suppressed := suppress_ui
+		suppress_ui = true
+		for axis in ["x", "z"]:
+			spin[axis][1].min_value = -map_half
+			spin[axis][1].max_value = map_half
+		suppress_ui = was_suppressed
+	if border_preview != null:
+		remove_child(border_preview)
+		border_preview.queue_free()
+		border_preview = null
+	if not border_points.is_empty():
+		border_preview = Node3D.new()
+		add_child(border_preview)
+		var border := URBAN_BORDER.new()
+		border_preview.add_child(border)
+		border.generate_border(border_preview, border_points)
+
+func change_map_size(index: int) -> void:
+	if index == size_index:
+		return
+	var limit: float = MAP_LAYOUT.SIZES[index] * 0.5
+	for point in border_points:
+		if absf(point.x) > limit or absf(point.y) > limit:
+			size_picker.select(size_index)
+			set_status("Move or clear the border before choosing a smaller map.")
+			return
+	checkpoint()
+	draft.clear()
+	size_index = index
+	zoom = MAP_LAYOUT.SIZES[index] * 1.04
+	rebuild_perimeter()
+
+func clear_border() -> void:
+	if border_points.is_empty():
+		return
+	checkpoint()
+	border_points.clear()
+	draft.clear()
+	rebuild_perimeter()
+	set_status("Border cleared. Click to draw a new outline.")
 
 func line_material() -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -261,7 +322,7 @@ func build_ui() -> void:
 	mini_check.tooltip_text = "Show the small picture-in-picture window (3D preview or top-down map)"
 	bar.add_child(mini_check)
 	view_button = add_button(bar, "Top-down", toggle_view, "Switch between top-down and free-fly 3D (Tab)")
-	add_button(bar, "Test play", func(): test_requested.emit(current_layout()))
+	add_button(bar, "Test play", test_current_map)
 	add_button(bar, "Exit", func(): if dirty: ask("Leave the editor? Unsaved changes will be lost.", func(): closed.emit()) else: closed.emit())
 	# left panel
 	var left := PanelContainer.new()
@@ -275,7 +336,7 @@ func build_ui() -> void:
 	var tools := GridContainer.new()
 	tools.columns = 2
 	left_box.add_child(tools)
-	for entry in [["select", "1 Select"], ["wall", "2 Wall"], ["road", "3 Road"], ["intersection", "4 Intersection"]]:
+	for entry in [["select", "1 Select"], ["wall", "2 Wall"], ["road", "3 Road"], ["intersection", "4 Intersection"], ["border", "5 Border"]]:
 		var button := Button.new()
 		button.text = entry[1]
 		button.toggle_mode = true
@@ -283,6 +344,14 @@ func build_ui() -> void:
 		button.pressed.connect(set_tool.bind(entry[0]))
 		tools.add_child(button)
 		tool_buttons[entry[0]] = button
+	size_picker = OptionButton.new()
+	for index in MAP_LAYOUT.SIZES.size():
+		var meters := int(MAP_LAYOUT.SIZES[index])
+		size_picker.add_item("%s · %d × %d m" % [MAP_LAYOUT.SIZE_NAMES[index], meters, meters])
+	size_picker.select(size_index)
+	size_picker.item_selected.connect(change_map_size)
+	left_box.add_child(size_picker)
+	add_button(tools, "Clear border", clear_border)
 	wall_pick = OptionButton.new()
 	for key in MAP_LAYOUT.WALLS:
 		wall_pick.add_item(MAP_LAYOUT.WALLS[key]["label"])
@@ -338,7 +407,7 @@ func build_ui() -> void:
 	prop_title.text = "Nothing selected"
 	prop_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props_box.add_child(prop_title)
-	for entry in [["x", "X", -HALF, HALF, 0.25], ["z", "Z", -HALF, HALF, 0.25], ["y", "Height", 0.0, 12.0, 0.05], ["r", "Rotation", -360.0, 360.0, 1.0], ["s", "Scale", 0.3, 3.0, 0.05]]:
+	for entry in [["x", "X", -map_half, map_half, 0.25], ["z", "Z", -map_half, map_half, 0.25], ["y", "Height", 0.0, 12.0, 0.05], ["r", "Rotation", -360.0, 360.0, 1.0], ["s", "Scale", 0.3, 3.0, 0.05]]:
 		var row := HBoxContainer.new()
 		props_box.add_child(row)
 		var label := Label.new()
@@ -421,7 +490,7 @@ func mini_input(event: InputEvent) -> void:
 			if top_down:
 				mini_distance = clampf(mini_distance * factor, 12.0, 120.0)
 			else:
-				mini_zoom = clampf(mini_zoom * factor, 20.0, 130.0)
+				mini_zoom = clampf(mini_zoom * factor, 20.0, maxf(130.0, map_half * 2.2))
 		elif event.button_index == MOUSE_BUTTON_LEFT and not top_down:
 			mini_jump(event.position)
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
@@ -435,8 +504,8 @@ func mini_input(event: InputEvent) -> void:
 func mini_jump(local: Vector2) -> void:
 	var size := mini_container.size
 	var spot := Vector2(camera.position.x, camera.position.z) + (local - size / 2.0) / size.y * mini_zoom
-	camera.position.x = clampf(spot.x, -HALF, HALF)
-	camera.position.z = clampf(spot.y, -HALF, HALF)
+	camera.position.x = clampf(spot.x, -map_half, map_half)
+	camera.position.z = clampf(spot.y, -map_half, map_half)
 
 func update_mini() -> void:
 	if mini_camera == null:
@@ -492,6 +561,7 @@ func fill_palette(index: int) -> void:
 
 func set_tool(name: String) -> void:
 	finish_draft(false)
+	border_corner = -1
 	tool = name
 	for key in tool_buttons:
 		tool_buttons[key].button_pressed = key == name
@@ -506,6 +576,7 @@ func set_tool(name: String) -> void:
 		rebuild_ghost()
 	match name:
 		"select": set_status("Click to select, drag to move. Alt+click a wall/road segment adds a point; Ctrl+click a point removes it.")
+		"border": set_status("Click corners, then click the first corner or press Enter to close. Drag existing corners to reshape the border.")
 		"wall": set_status("Click to add wall points (they snap to other walls so corners connect). Enter / right-click to finish. Click the first point to close a loop.")
 		"road": set_status("Click to lay road points. Enter / right-click to finish. Roads that touch get crosswalks automatically.")
 		"intersection": set_status("Click to drop a 4-way intersection (two crossing roads using the road settings).")
@@ -539,7 +610,7 @@ func toggle_view() -> void:
 		fly_yaw = 0.0
 		fly_pitch = -0.6
 	else:
-		focus = (Vector2(camera.position.x, camera.position.z) + Vector2(0, -22.0)).clamp(Vector2(-HALF, -HALF), Vector2(HALF, HALF))
+		focus = (Vector2(camera.position.x, camera.position.z) + Vector2(0, -22.0)).clamp(Vector2(-map_half, -map_half), Vector2(map_half, map_half))
 	view_button.text = "Top-down" if top_down else "Free-fly 3D"
 	apply_camera()
 
@@ -565,7 +636,7 @@ func _process(delta: float) -> void:
 	if not typing and move != Vector2.ZERO and not Input.is_key_pressed(KEY_CTRL):
 		if top_down:
 			focus += move * zoom * 0.7 * fast * delta
-			focus = focus.clamp(Vector2(-HALF, -HALF), Vector2(HALF, HALF))
+			focus = focus.clamp(Vector2(-map_half, -map_half), Vector2(map_half, map_half))
 		else:
 			var basis := camera.global_transform.basis
 			var heading := Vector3(basis.x.x, 0, basis.x.z).normalized() * move.x + Vector3(basis.z.x, 0, basis.z.z).normalized() * move.y
@@ -715,12 +786,21 @@ func draw_overlay() -> void:
 				line_between(Vector3(point.x, base, point.y - size), Vector3(point.x, base, point.y + size), Color("#4ae0ff"))
 				line_between(Vector3(point.x - size, base, point.y - size), Vector3(point.x + size, base, point.y + size), Color("#4ae0ff"))
 				line_between(Vector3(point.x - size, base, point.y + size), Vector3(point.x + size, base, point.y - size), Color("#4ae0ff"))
-	if (tool == "wall" or tool == "road") and not draft.is_empty():
+	if tool == "border" and not border_points.is_empty():
+		for index in border_points.size():
+			var point := border_cursor if index == border_corner else border_points[index]
+			var next_index := (index + 1) % border_points.size()
+			var next := border_cursor if next_index == border_corner else border_points[next_index]
+			line_between(Vector3(point.x, 0.24, point.y), Vector3(next.x, 0.24, next.y), Color("#4ae0ff"))
+			line_between(Vector3(point.x - size, 0.25, point.y), Vector3(point.x + size, 0.25, point.y), Color("#4ae0ff"))
+			line_between(Vector3(point.x, 0.25, point.y - size), Vector3(point.x, 0.25, point.y + size), Color("#4ae0ff"))
+		any = true
+	if tool in ["wall", "road", "border"] and not draft.is_empty():
 		var half := road_width * 0.5 if tool == "road" else 0.15
 		var previous := draft[0]
 		var points := draft.duplicate()
 		if cursor_valid:
-			points.append(snap_vertex(cursor))
+			points.append(border_position(cursor) if tool == "border" else snap_vertex(cursor))
 		for point_index in range(points.size()):
 			var point: Vector2 = points[point_index]
 			line_between(Vector3(point.x - size, 0.2, point.y), Vector3(point.x + size, 0.2, point.y), Color("#7dff6a"))
@@ -747,7 +827,10 @@ func draw_overlay() -> void:
 # --- entities --------------------------------------------------------------------------------
 
 func current_layout() -> Dictionary:
-	return {"version": 2, "objects": entities.duplicate(true)}
+	var outline := []
+	for point in border_points:
+		outline.append([point.x, point.y])
+	return {"version": 2, "objects": entities.duplicate(true), "size": size_index, "border": outline}
 
 func rebuild_all() -> void:
 	for child in layout_root.get_children():
@@ -765,7 +848,7 @@ func rebuild_entity(index: int) -> void:
 	built[index] = layout_builder.build_entity(layout_root, entities[index], entities, index)
 
 func checkpoint() -> void:
-	undo_stack.append(JSON.stringify(entities))
+	undo_stack.append(JSON.stringify(current_layout()))
 	if undo_stack.size() > 120:
 		undo_stack.pop_front()
 	redo_stack.clear()
@@ -773,20 +856,26 @@ func checkpoint() -> void:
 
 func restore(snapshot: String) -> void:
 	var parsed = JSON.parse_string(snapshot)
-	entities = parsed if parsed is Array else []
+	if not parsed is Dictionary:
+		return
+	entities = parsed["objects"]
+	size_index = MAP_LAYOUT.size_index(parsed)
+	border_points = MAP_LAYOUT.border_of(parsed)
+	draft.clear()
+	rebuild_perimeter()
 	rebuild_all()
 
 func undo() -> void:
 	if undo_stack.is_empty():
 		return
-	redo_stack.append(JSON.stringify(entities))
+	redo_stack.append(JSON.stringify(current_layout()))
 	restore(undo_stack.pop_back())
 	dirty = true
 
 func redo() -> void:
 	if redo_stack.is_empty():
 		return
-	undo_stack.append(JSON.stringify(entities))
+	undo_stack.append(JSON.stringify(current_layout()))
 	restore(redo_stack.pop_back())
 	dirty = true
 
@@ -798,6 +887,11 @@ func add_entity(entity: Dictionary) -> int:
 func new_map() -> void:
 	checkpoint()
 	entities.clear()
+	border_points.clear()
+	draft.clear()
+	size_index = 1
+	zoom = 70.0
+	rebuild_perimeter()
 	selection.clear()
 	loaded_title = ""
 	name_edit.text = ""
@@ -805,6 +899,11 @@ func new_map() -> void:
 
 func load_layout(layout: Dictionary, title: String) -> void:
 	entities = MAP_LAYOUT.from_legacy(layout)["objects"]
+	size_index = MAP_LAYOUT.size_index(layout)
+	border_points = MAP_LAYOUT.border_of(layout)
+	draft.clear()
+	zoom = 70.0 if size_index == 1 else MAP_LAYOUT.SIZES[size_index] * 1.04
+	rebuild_perimeter()
 	undo_stack.clear()
 	redo_stack.clear()
 	selection.clear()
@@ -832,7 +931,18 @@ func open_from_menu(id: int) -> void:
 		var title := String(names[id])
 		load_layout(saved_maps[title], title)
 
+func finish_pending_border() -> bool:
+	if tool == "border" and not draft.is_empty():
+		finish_draft(true)
+	return tool != "border" or draft.is_empty()
+
+func test_current_map() -> void:
+	if finish_pending_border():
+		test_requested.emit(current_layout())
+
 func save_map() -> void:
+	if not finish_pending_border():
+		return
 	var title := name_edit.text.strip_edges()
 	if title.is_empty():
 		set_status("Type a map name first.")
@@ -1145,7 +1255,7 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 		if event.pressed:
 			var factor := 0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.14
 			if top_down:
-				zoom = clampf(zoom * factor, 10.0, 130.0)
+				zoom = clampf(zoom * factor, 10.0, maxf(130.0, map_half * 2.2))
 			else:
 				camera.position += -camera.global_transform.basis.z * (4.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -4.0)
 		return
@@ -1154,7 +1264,9 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		if event.pressed:
-			if tool == "wall" or tool == "road":
+			if tool == "border" and not draft.is_empty():
+				finish_draft(true)
+			elif tool == "wall" or tool == "road":
 				if draft.size() >= 2:
 					finish_draft(true)
 				else:
@@ -1172,6 +1284,8 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if not event.pressed:
+		if border_corner >= 0:
+			finish_border_drag()
 		end_drag()
 		return
 	get_viewport().gui_release_focus()
@@ -1180,6 +1294,7 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 		"select": begin_select(mouse, event)
 		"place": place_here()
 		"wall", "road": add_draft_point(mouse)
+		"border": click_border(mouse)
 		"intersection": drop_intersection()
 
 func handle_mouse_motion(event: InputEventMouseMotion) -> void:
@@ -1191,11 +1306,15 @@ func handle_mouse_motion(event: InputEventMouseMotion) -> void:
 		if top_down:
 			var per_pixel := zoom / get_viewport().get_visible_rect().size.y
 			focus -= Vector2(event.relative.x, event.relative.y) * per_pixel
-			focus = focus.clamp(Vector2(-HALF, -HALF), Vector2(HALF, HALF))
+			focus = focus.clamp(Vector2(-map_half, -map_half), Vector2(map_half, map_half))
 		else:
 			camera.position -= camera.global_transform.basis.x * event.relative.x * 0.05 - camera.global_transform.basis.y * event.relative.y * 0.05
 		return
-	if not drag.is_empty():
+	if border_corner >= 0:
+		var hit = ground_point(event.position, 0.0)
+		if hit != null:
+			border_cursor = border_position(Vector2(hit.x, hit.z))
+	elif not drag.is_empty():
 		update_drag(event.position)
 
 func handle_key(event: InputEventKey) -> void:
@@ -1205,6 +1324,7 @@ func handle_key(event: InputEventKey) -> void:
 		KEY_2: set_tool("wall")
 		KEY_3: set_tool("road")
 		KEY_4: set_tool("intersection")
+		KEY_5: set_tool("border")
 		KEY_TAB: toggle_view()
 		KEY_G: snap_check.button_pressed = not snap_on
 		KEY_ESCAPE:
@@ -1366,7 +1486,7 @@ func add_draft_point(mouse: Vector2) -> void:
 	if hit == null:
 		return
 	var spot := snap_vertex(Vector2(hit.x, hit.z))
-	spot = spot.clamp(Vector2(-HALF, -HALF), Vector2(HALF, HALF))
+	spot = spot.clamp(Vector2(-map_half, -map_half), Vector2(map_half, map_half))
 	if tool == "wall" and draft.size() >= 3 and spot.distance_to(draft[0]) < 0.6:
 		finish_draft(true, true)
 		return
@@ -1374,7 +1494,49 @@ func add_draft_point(mouse: Vector2) -> void:
 		return
 	draft.append(spot)
 
+func border_position(point: Vector2) -> Vector2:
+	return snap_value(point).clamp(Vector2(-map_half, -map_half), Vector2(map_half, map_half))
+
+func click_border(mouse: Vector2) -> void:
+	var hit = ground_point(mouse, 0.0)
+	if hit == null:
+		return
+	var spot := border_position(Vector2(hit.x, hit.z))
+	if draft.is_empty():
+		for index in border_points.size():
+			var point := border_points[index]
+			if camera.unproject_position(Vector3(point.x, 0, point.y)).distance_to(mouse) <= 12.0:
+				border_corner = index
+				border_cursor = point
+				return
+	elif draft.size() >= 3 and spot.distance_to(draft[0]) < 0.6:
+		finish_draft(true)
+		return
+	if draft.size() < 64 and (draft.is_empty() or spot.distance_to(draft[-1]) >= 0.1):
+		draft.append(spot)
+
+func finish_border_drag() -> void:
+	var points := border_points.duplicate()
+	points[border_corner] = border_cursor
+	border_corner = -1
+	if points != border_points:
+		set_border(points)
+
+func set_border(points: PackedVector2Array) -> bool:
+	if not MAP_LAYOUT.valid_border(points, map_half):
+		set_status("A border needs at least three corners and a closed outline without crossings.")
+		return false
+	checkpoint()
+	border_points = points
+	rebuild_perimeter()
+	set_status("Urban border applied. Drag a corner to adjust it.")
+	return true
+
 func finish_draft(commit: bool, closed := false) -> void:
+	if tool == "border":
+		if not commit or (not draft.is_empty() and set_border(PackedVector2Array(draft))):
+			draft.clear()
+		return
 	if commit and draft.size() >= 2:
 		checkpoint()
 		var points := []

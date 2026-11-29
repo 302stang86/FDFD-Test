@@ -24,6 +24,44 @@ const ROADS := {
 	"dirt": {"label": "Dirt road", "color": "#6b5a42", "line": "#6b5a42", "side": "#6b5a42"},
 }
 const SIDEWALK := 1.6
+const SIZES := [72.0, 96.0, 144.0]
+const SIZE_NAMES := ["Small", "Medium", "Large"]
+
+static func size_index(layout: Dictionary) -> int:
+	var value = layout.get("size", 1)
+	return clampi(int(value), 0, SIZES.size() - 1) if value is int or value is float else 1
+
+static func border_of(layout: Dictionary) -> PackedVector2Array:
+	var raw = layout.get("border", [])
+	var points := PackedVector2Array()
+	if not raw is Array or raw.size() > 64:
+		return points
+	for point in raw:
+		if not point is Array or point.size() != 2:
+			return PackedVector2Array()
+		if not (point[0] is float or point[0] is int) or not (point[1] is float or point[1] is int):
+			return PackedVector2Array()
+		points.append(Vector2(point[0], point[1]))
+	return points if valid_border(points, SIZES[size_index(layout)] * 0.5) else PackedVector2Array()
+
+static func valid_border(points: PackedVector2Array, edge: float) -> bool:
+	if points.size() < 3 or points.size() > 64:
+		return false
+	for i in points.size():
+		var a := points[i]
+		var b := points[(i + 1) % points.size()]
+		if not a.is_finite() or absf(a.x) > edge or absf(a.y) > edge or a.distance_to(b) < 0.1:
+			return false
+		for j in range(i + 2, points.size()):
+			if i == 0 and j == points.size() - 1:
+				continue
+			var c := points[j]
+			var d := points[(j + 1) % points.size()]
+			if Geometry2D.segment_intersects_segment(a, b, c, d) != null:
+				return false
+			if Geometry2D.get_closest_point_to_segment(c, a, b).distance_squared_to(c) < 0.0001 or Geometry2D.get_closest_point_to_segment(a, c, d).distance_squared_to(a) < 0.0001:
+				return false
+	return not Geometry2D.triangulate_polygon(points).is_empty()
 
 # --- conversion ------------------------------------------------------------------------------
 

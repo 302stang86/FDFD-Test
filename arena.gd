@@ -20,15 +20,6 @@ const TOUCH_CONTROLS := preload("res://touch_controls.gd")
 const ARENA_SIZE := 96.0
 const URBAN_MAP := 2
 const URBAN_BORDER := preload("res://urban_border.gd")
-const BUILDING_MODELS: Array[PackedScene] = [
-	preload("res://assets/models/building_brick.glb"),
-	preload("res://assets/models/building_boarded.glb"),
-	preload("res://assets/opengameart/industrial/warehouse_facade.tscn"),
-]
-const CHAIN_LINK_MODELS: Array[PackedScene] = [preload("res://assets/models/chain_link_fence.glb")]
-const WOOD_FENCE_MODELS: Array[PackedScene] = [preload("res://assets/models/wood_fence.glb")]
-const RUBBLE_MODELS: Array[PackedScene] = [preload("res://assets/models/rubble_pile.glb")]
-const CAR_WRECK_MODELS: Array[PackedScene] = [preload("res://assets/models/car_wreck.glb")]
 const ARENA_EDGE := ARENA_SIZE / 2.0
 const ROSTER := preload("res://character_roster.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
@@ -90,6 +81,8 @@ var marker_id := 0
 var map_id := 0
 var outfit_color := Color("#63774b")
 var custom_layout: Dictionary = {}
+var arena_edge := ARENA_EDGE
+var active_outline := PackedVector2Array()
 var cheats: Dictionary = {} # set by the menu once cheat mode is unlocked
 var shot_audio: AudioStreamPlayer
 
@@ -175,11 +168,17 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 
-	box(Vector3(0, -0.25, 0), Vector3(ARENA_SIZE, 0.5, ARENA_SIZE), Color("#30363a") if map_id == URBAN_MAP else Color("#485842"))
+	if map_id > URBAN_MAP:
+		arena_edge = MAP_LAYOUT.SIZES[MAP_LAYOUT.size_index(custom_layout)] * 0.5
+		active_outline = MAP_LAYOUT.border_of(custom_layout)
+	elif map_id == URBAN_MAP:
+		active_outline = urban_footprint()
+	var width := arena_edge * 2.0
+	box(Vector3(0, -0.25, 0), Vector3(width, 0.5, width), Color("#30363a") if not active_outline.is_empty() else Color("#485842"))
 	for side in [-1, 1]:
-		if map_id != URBAN_MAP:
-			box(Vector3(side * ARENA_EDGE, 1.5, 0), Vector3(0.5, 3, ARENA_SIZE), Color("#323e43"))
-			box(Vector3(0, 1.5, side * ARENA_EDGE), Vector3(ARENA_SIZE, 3, 0.5), Color("#323e43"))
+		if active_outline.is_empty():
+			box(Vector3(side * arena_edge, 1.5, 0), Vector3(0.5, 3, width), Color("#323e43"))
+			box(Vector3(0, 1.5, side * arena_edge), Vector3(width, 3, 0.5), Color("#323e43"))
 		if map_id != 0:
 			continue
 		for z in [-16, -6, 5, 14]:
@@ -196,6 +195,11 @@ func _ready() -> void:
 	elif map_id == URBAN_MAP:
 		build_urban_arena()
 	elif map_id > URBAN_MAP and MAP_LAYOUT.is_v2(custom_layout):
+		if not active_outline.is_empty():
+			var border := URBAN_BORDER.new()
+			add_child(border)
+			border.generate_border(self, active_outline)
+			border.draw_footprint(active_outline)
 		MAP_LAYOUT.new().build(self, custom_layout)
 	elif map_id > URBAN_MAP:
 		for cell in custom_layout:
@@ -209,7 +213,7 @@ func _ready() -> void:
 
 	var scenery := ARENA_SCENERY.new()
 	add_child(scenery)
-	scenery.build(self, ARENA_EDGE, map_id, urban_footprint() if map_id == URBAN_MAP else PackedVector2Array())
+	scenery.build(self, arena_edge, map_id, active_outline)
 	arena_splats = Node3D.new()
 	add_child(arena_splats)
 	paintball_mesh = SphereMesh.new()
@@ -355,7 +359,7 @@ func clear_paintballs() -> void:
 
 func clear_spawn_points() -> Array[Vector3]:
 	var nav_map := bot_ai.nav_region.get_navigation_map()
-	var outline := urban_footprint() if map_id == URBAN_MAP else PackedVector2Array()
+	var outline := active_outline
 	var candidates: Array[Vector3] = []
 	var clearance := BoxShape3D.new()
 	clearance.size = Vector3(1.7, 1.65, 1.7)
@@ -366,8 +370,9 @@ func clear_spawn_points() -> Array[Vector3]:
 		excluded.append(bot.get_rid())
 	query.exclude = excluded
 	var space := get_world_3d().direct_space_state
-	for x in range(-44, 45, 4):
-		for z in range(-44, 45, 4):
+	var limit := floori(arena_edge) - 4
+	for x in range(-limit, limit + 1, 4):
+		for z in range(-limit, limit + 1, 4):
 			var sample := Vector3(x + randf_range(-1.3, 1.3), 0.0, z + randf_range(-1.3, 1.3))
 			var floor_point := NavigationServer3D.map_get_closest_point(nav_map, sample)
 			if floor_point.distance_to(sample) > 1.4 or absf(floor_point.y) > 0.65:
@@ -1194,11 +1199,6 @@ func build_urban_arena() -> void:
 	spawn = Vector3(0, 0.1, 31.8)
 	var border := URBAN_BORDER.new()
 	border.grid_scale = 6.0
-	border.building_scenes = BUILDING_MODELS
-	border.chain_link_scenes = CHAIN_LINK_MODELS
-	border.wood_fence_scenes = WOOD_FENCE_MODELS
-	border.rubble_scenes = RUBBLE_MODELS
-	border.destroyed_car_scenes = CAR_WRECK_MODELS
 	add_child(border)
 	border.generate_border(self)
 	border.draw_footprint()
