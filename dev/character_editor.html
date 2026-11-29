@@ -1582,10 +1582,33 @@ function buildClothMH(S, res) {
   }
   /* ---- shoes ---- */
   /* ---- clothing details: top zipper / pockets, bottom pockets / zippers / side stripes ---- */
-  if (T && S.top !== 'tube' && S.topZip && S.topZip !== 'none') {
-    const hemY = Y(T.hem), neckY = J3y - 0.012 * H, top = neckY, bot = S.topZip === 'half' ? neckY - 0.13 * H : hemY + 0.012 * H, pts = [], off = T.o * k + 0.004 * H;
-    for (let y = top; y >= bot - 1e-6; y -= 0.016 * H) { const z = zSurf(0, y, true, frontSet, 0.014 * H); if (z !== null) pts.push([0, y, z + off]); }
-    if (pts.length > 3) { addSkinned(tubeG(pts, 0.0032 * H, false), 'TopZip', trimSpec('zipColor')); const p = pts[0], tb = new THREE.BoxGeometry(0.012 * H, 0.02 * H, 0.004 * H); tb.translate(p[0], p[1] - 0.008 * H, p[2] + 0.004 * H); addSkinned(tb, 'TopZipPull', trimSpec('zipColor')); }
+  if (T && S.topZip && S.topZip !== 'none') {
+    // Sample the actual garment, including color-blocked panels and cropped necklines.
+    const front = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    const panels = parts.filter(part => part.name === 'Top' || part.name === 'TopB')
+      .map(part => new THREE.Mesh(part.geo, front));
+    const ray = new THREE.Raycaster();
+    const origin = new THREE.Vector3(0, 0, H), direction = new THREE.Vector3(0, 0, -1);
+    const points = [];
+    for (let y = J3y + Y(0.045); y > Y(T.hem) + Y(0.006); y -= Y(0.008)) {
+      origin.y = y;
+      ray.set(origin, direction);
+      const hit = ray.intersectObjects(panels, false)[0];
+      if (!hit || hit.point.z < J2z) {
+        if (points.length) break;
+        continue;
+      }
+      points.push([0, y, hit.point.z + Y(0.004)]);
+      if (S.topZip === 'half' && points[0][1] - y >= Y(0.13)) break;
+    }
+    front.dispose();
+    if (points.length >= 2) {
+      addSkinned(tubeG(points, Y(0.0032), false), 'TopZip', trimSpec('zipColor'));
+      const [x, y, z] = points[0];
+      const pull = new THREE.BoxGeometry(Y(0.012), Y(0.020), Y(0.006));
+      pull.translate(x, y - Y(0.007), z + Y(0.004));
+      addSkinned(pull, 'TopZipPull', trimSpec('zipColor'));
+    }
   }
   if (T && S.top !== 'tube' && S.topPocket && S.topPocket !== 'none') {
     const sp = { kind: 'cloth', ck: 'topColor', pk: 'topPattern', ck2: 'topColor2', fk: 'topFabric' }, off = T.o * k + 0.0025 * H;
@@ -3188,8 +3211,18 @@ function makeCtl(c, obj, onInput, onChange) {
     inp.addEventListener('change', () => { onChange && onChange(c.k); });
   } else if (c.t === 's') {
     w.innerHTML = `<div class="ctl-row"><span>${c.l}</span></div><select>${c.opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`;
-    const sel = w.querySelector('select'); sel.value = obj[c.k];
-    sel.addEventListener('change', () => { obj[c.k] = isNaN(+sel.value) || sel.value === '' ? sel.value : +sel.value; onChange && onChange(c.k); });
+    const sel = w.querySelector('select');
+    sel.value = obj[c.k];
+    sel.dataset.control = c.k;
+    sel.setAttribute('aria-label', c.l);
+    sel.addEventListener('change', () => {
+      const hadFocus = document.activeElement === sel;
+      obj[c.k] = isNaN(+sel.value) || sel.value === '' ? sel.value : +sel.value;
+      onChange && onChange(c.k);
+      if (hadFocus && !sel.isConnected) {
+        $('tabBody').querySelector(`select[data-control="${CSS.escape(c.k)}"]`)?.focus({ preventScroll: true });
+      }
+    });
   } else if (c.t === 'c') {
     w.innerHTML = `<div class="ctl-row"><span>${c.l}</span></div><div class="sw-row"></div>`;
     const row = w.querySelector('.sw-row');
@@ -3556,16 +3589,41 @@ function wardrobeChecks() {
 }
 
 let graphicSide = 'front';
+function previewGarmentSide(side) {
+  const offset = camera.position.clone().sub(controls.target);
+  const radius = Math.hypot(offset.x, offset.z);
+  camTween = null;
+  camera.position.copy(controls.target).add(new THREE.Vector3(0, offset.y, side === 'front' ? radius : -radius));
+  controls.update();
+}
+
 function garmentGraphicControls(body, graphicGarment) {
   const view = { side: graphicSide };
   add(body, S_('side', 'Side', [['front', 'Front'], ['back', 'Back']]), view, null, () => {
     graphicSide = view.side;
+    previewGarmentSide(graphicSide);
     renderTab();
   });
   state.garmentDecals ||= {};
   const sides = state.garmentDecals[graphicGarment] ||= {};
   const graphic = sides[graphicSide] = garmentGraphic(state, graphicGarment, graphicSide);
-  add(body, S_('design', 'Logo or shape', GARMENT_DESIGNS), graphic, null, () => { done(); renderTab(); });
+  add(body, S_('design', 'Logo or shape', GARMENT_DESIGNS), graphic, null, () => {
+    const hasGraphicMesh = meshes.some(mesh => {
+      const target = mesh.userData.spec.garmentGraphic;
+      return target?.[0] === graphicGarment && target[1] === graphicSide;
+    });
+    if (hasGraphicMesh && graphic.design !== 'none') {
+      refreshMaterials();
+      save();
+    } else {
+      done();
+    }
+    previewGarmentSide(graphicSide);
+    renderTab();
+  });
+  if (graphicGarment === 'Top' && (state.armor !== 'none' || state.kitChest)) {
+    body.appendChild(mkEl('div', 'note', 'Chest armor can cover top graphics. Choose Gear → Armor → Graphics to decorate the armor.'));
+  }
   if (graphic.design === 'none') return;
   for (const [key, label] of [['color', 'Graphic color'], ['outline', 'Outline / accent color']])
     add(body, C_(key, label, PAL.cloth), graphic);
@@ -3661,7 +3719,11 @@ function wardrobeItemSettings(body, piece) {
   if (piece === 'top') {
     wardrobeFabricControls(body, piece);
     add(body, S_('topSplit', 'Color blocking', [['none', 'None (one color)'], ['raglan', 'Raglan sleeves'], ['yoke', 'Shoulder yoke'], ['hoop', 'Chest band'], ['band', 'Hem band']])); if (state.topSplit !== 'none') add(body, C_('topColorB', 'Second color', PAL.cloth), state, null, null);
-    add(body, S_('topZip', 'Front zipper', [['none', 'None'], ['half', 'Half zip'], ['zip', 'Full zip']])); add(body, S_('topPocket', 'Top pockets', [['none', 'None'], ['chest', 'Chest pocket'], ['kangaroo', 'Kangaroo pocket']])); add(body, C_('zipColor', 'Zipper / hardware color', PAL.cloth), state, null, null);
+    add(body, S_('topZip', 'Front zipper', [['none', 'None'], ['half', 'Half zip'], ['zip', 'Full zip']]), state, null, () => {
+      done();
+      if (state.topZip !== 'none') previewGarmentSide('front');
+      renderTab();
+    }); add(body, S_('topPocket', 'Top pockets', [['none', 'None'], ['chest', 'Chest pocket'], ['kangaroo', 'Kangaroo pocket']])); add(body, C_('zipColor', 'Zipper / hardware color', PAL.cloth), state, null, null);
   }
   if (piece === 'bottom') {
     wardrobeFabricControls(body, piece);
