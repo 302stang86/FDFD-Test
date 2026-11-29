@@ -292,6 +292,12 @@ const BROWSER_CLIENT := """
       state.busy = true;
       try {
         const { a, f, auth, db } = await timed(sdk, 'Could not load Firebase. Check your connection.');
+        if (action === 'reset_password') {
+          if (!first) throw new Error('Enter your email address to reset your password.');
+          await timed(a.sendPasswordResetEmail(auth, first), 'Password reset request timed out.');
+          state.status = 'If this email is registered, check your inbox and spam folder for a reset link.';
+          return;
+        }
         if (action === 'login' || action === 'register') {
           if (!first || !second) throw new Error('Enter an email and password.');
           const handler = action === 'login' ? a.signInWithEmailAndPassword : a.createUserWithEmailAndPassword;
@@ -365,6 +371,8 @@ const BROWSER_CLIENT := """
       } catch (error) {
         const messages = {
           'auth/invalid-credential': 'Email or password is incorrect.',
+          'auth/user-disabled': 'This account is disabled. Contact the game administrator.',
+          'auth/too-many-requests': 'Too many attempts. Wait before trying again or reset your password.',
           'auth/invalid-email': 'Enter a valid email address.',
           'auth/email-already-in-use': 'This email is registered. Use Sign in.',
           'auth/weak-password': 'Use at least six characters for the password.',
@@ -400,6 +408,7 @@ var match_started := false
 var status: Label
 var sign_in: Button
 var register: Button
+var reset_password: Button
 var sign_out: Button
 var create_room: Button
 var join_room: Button
@@ -421,8 +430,11 @@ func _ready() -> void:
 	email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
 	password = field("Password")
 	password.secret = true
+	password.text_submitted.connect(func(_text: String): sign_in_or_register("login"))
 	sign_in = button("Sign in", sign_in_or_register.bind("login"))
 	register = button("Register", sign_in_or_register.bind("register"))
+	reset_password = button("Reset password", func(): request_room("reset_password", email.text.strip_edges(), ""))
+	move_child(status, reset_password.get_index())
 	sign_out = button("Sign out", request_room.bind("logout", "", ""))
 	create_room = button("Create Duel Room", create_selected_room)
 	code = field("Six-digit room code")
@@ -499,8 +511,8 @@ func button(title: String, callback: Callable) -> Button:
 	return control
 
 func sign_in_or_register(action: String) -> void:
-	request_room(action, email.text.strip_edges(), password.text)
-	password.clear()
+	if not sign_in.disabled:
+		request_room(action, email.text.strip_edges(), password.text)
 
 func create_selected_room() -> void:
 	request_room("create", JSON.stringify(selected_community_map.call()), str(selected_skin.call()))
@@ -533,6 +545,8 @@ func update_room_ui() -> void:
 		return
 	var current_email := String(state.email)
 	if current_email != account_email:
+		if not current_email.is_empty():
+			password.clear()
 		account_email = current_email
 		account_changed.emit(account_email)
 	var signed_in := not account_email.is_empty()
@@ -553,14 +567,14 @@ func update_room_ui() -> void:
 	else:
 		local_player.skin = -2
 		other_player.skin = -2
-	for control in [email, password, sign_in, register]:
+	for control in [email, password, sign_in, register, reset_password]:
 		control.visible = not signed_in
 	for control in [create_room, code, join_room]:
 		control.visible = signed_in and not room_open
 	for control in [seats, go, leave]:
 		control.visible = signed_in and room_open
 	sign_out.visible = signed_in and not room_open
-	for control in [sign_in, register, sign_out, create_room, join_room, leave]:
+	for control in [sign_in, register, reset_password, sign_out, create_room, join_room, leave]:
 		control.disabled = busy
 	go.disabled = busy or not bool(state.get("mapReady", false)) or not state.guest or int(state.other) < 0 or state.ready
 	go.text = "Ready" if state.ready else "Go"
