@@ -61,16 +61,19 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip-btn{padding:9px 13px;border-radius:12px;font-size:14px;background:var(--bg-card);border:2px solid transparent;transition:background .15s,transform .15s}
 .chip-btn:hover{background:var(--bg-card-hi);transform:translateY(-1px)}
-.wardrobe-nav{position:sticky;top:0;z-index:2;background:var(--panel,#182050);padding:5px 0}
-.wardrobe-style-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-.wardrobe-style{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:58px;padding:7px;text-align:center}
-.wardrobe-style img{width:100%;height:55px;object-fit:contain}
+#wardrobeNav{padding:0 24px 9px;border-bottom:1px solid var(--line)}
+#wardrobeNav:empty{display:none}
+#tabBody.wardrobe-body{gap:10px;padding-top:10px}
+#wardrobeNav .chip-btn,.wardrobe-body>.chips .chip-btn{padding:5px 9px;font-size:12px}
+.wardrobe-style-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.wardrobe-style{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:58px;padding:4px;font-size:12px;line-height:1.17;overflow-wrap:anywhere;text-align:center}
+.wardrobe-style img{width:43px;height:32px;object-fit:contain}
 .wardrobe-color{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .wardrobe-color .ctl-row{margin:0}
 .wardrobe-color input[type=color]{width:46px;height:29px;border-style:solid}
-.roster-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.roster-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .roster-look{display:flex;flex-direction:column;align-items:center;min-width:0;gap:4px;padding:5px;font-size:11px;line-height:1.15}
-.roster-look img{width:100%;height:auto;max-width:84px;border-radius:5px}
+.roster-look img{width:44px;height:46px;object-fit:contain;border-radius:5px}
 .chip-btn.on{border-color:var(--lime);color:var(--lime);background:var(--bg-card-hi)}
 .note{font-size:13px;line-height:1.5;color:var(--muted);font-weight:600;padding:12px 14px;border-radius:12px;background:rgba(0,0,0,.25)}
 .check{display:flex;align-items:center;justify-content:space-between;font-size:14px;color:var(--muted)}
@@ -105,24 +108,32 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:6px}
 #drop-hint{position:absolute;inset:16px;border:3px dashed var(--cyan);border-radius:22px;display:none;place-items:center;font-family:var(--font-display);font-size:30px;color:var(--cyan);background:rgba(10,14,42,.7);z-index:6;pointer-events:none}
 #drop-hint.show{display:grid}
 
-#timeline{background:var(--bg-panel);border-top:1px solid var(--line);padding:10px 16px 12px;display:flex;flex-direction:column;gap:8px;z-index:4}
-.tl-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.tl-row select{width:auto;padding:8px 30px 8px 12px;font-size:14px}
-.tl-row input[type=number]{width:70px;padding:8px 10px;border-radius:10px;background:var(--bg-card);border:2px solid transparent;font-size:14px;outline:none}
+#timeline{align-self:flex-end;position:relative;width:min(100% - 24px, 820px);margin:0 12px 12px;background:var(--bg-panel);border:1px solid var(--line);border-radius:12px;padding:7px 9px;display:flex;flex-direction:column;gap:6px;z-index:4}
+.tl-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tl-row select{width:auto;min-width:0;max-width:100%;padding:5px 25px 5px 8px;font-size:13px}
+.tl-row input[type=number]{width:60px;padding:5px 7px;border-radius:8px;background:var(--bg-card);border:2px solid transparent;font-size:13px;outline:none}
 .tl-row input[type=number]:focus{border-color:var(--cyan)}
-.tl-row label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
-.tl-row label input{accent-color:var(--cyan);width:16px;height:16px}
-.tbtn{padding:8px 14px;border-radius:10px;background:var(--bg-card);font-size:14px}
+.tl-row label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;white-space:nowrap}
+.tl-row label input{accent-color:var(--cyan);width:14px;height:14px}
+.tbtn{padding:5px 9px;border-radius:8px;background:var(--bg-card);font-size:13px;white-space:nowrap}
 .tbtn:hover{background:var(--bg-card-hi)}
 .tbtn.go{background:var(--lime);color:#14200a}
 .tbtn.key{background:var(--yellow);color:#1b1740}
-#timeLbl{font-family:var(--font-display);font-size:16px;color:var(--yellow);min-width:130px}
-.sp{flex:1}
-#track{position:relative;height:40px;border-radius:10px;background:var(--bg-card);cursor:ew-resize;touch-action:none}
+#timeLbl{font-family:var(--font-display);font-size:13px;color:var(--yellow);white-space:nowrap;font-variant-numeric:tabular-nums}
+#clipSel{flex:1 1 120px}
+#clipActions{margin-left:auto}
+#clipActions>summary{margin:0;list-style:none}
+#clipActions>summary::-webkit-details-marker{display:none}
+#clipActions>summary::before{content:none}
+#clipActions[open]>summary{outline:1px solid var(--cyan)}
+.clip-popover{position:absolute;right:8px;bottom:calc(100% + 6px);width:min(100% - 16px,350px);z-index:5;display:flex;flex-direction:column;gap:9px;padding:10px;background:var(--bg-panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #080b24aa}
+#presetSel{flex:1 1 100px}
+#track{position:relative;height:32px;border-radius:7px;background:var(--bg-card);cursor:ew-resize;touch-action:none}
+#timeline.collapsed #track,#timeline.collapsed .timeline-keys{display:none}
 #ticks{position:absolute;left:0;right:0;top:0;height:16px;pointer-events:none}
-#ticks span{position:absolute;top:2px;font-size:11px;color:var(--muted);transform:translateX(3px);border-left:1px solid var(--line);padding-left:3px;height:36px}
+#ticks span{position:absolute;top:2px;font-size:11px;color:var(--muted);transform:translateX(3px);border-left:1px solid var(--line);padding-left:3px;height:26px}
 #keysLayer{position:absolute;left:0;right:0;top:0;bottom:0}
-.kf{position:absolute;top:21px;width:14px;height:14px;margin-left:-7px;background:var(--cyan);transform:rotate(45deg);border-radius:3px;cursor:grab;border:2px solid #06223a}
+.kf{position:absolute;top:15px;width:14px;height:14px;margin-left:-7px;background:var(--cyan);transform:rotate(45deg);border-radius:3px;cursor:grab;border:2px solid #06223a}
 .kf.sel{background:var(--yellow)}
 #playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--pink);pointer-events:none;z-index:2}
 #playhead::before{content:'';position:absolute;top:0;left:-5px;border:6px solid transparent;border-top-color:var(--pink)}
@@ -140,6 +151,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:6px}
     </div>
     <div class="top-row"><button id="resetBtn" class="btn">Start over</button></div>
     <nav id="tabs"></nav>
+    <nav id="wardrobeNav" aria-label="Wardrobe sections"></nav>
     <div id="tabBody"></div>
   </aside>
   <main id="stageWrap">
@@ -157,25 +169,35 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:6px}
         <button id="loadBtn" class="tb">Load</button>
       </div>
     </div>
-    <section id="timeline">
+    <section id="timeline" aria-label="Animation timeline">
       <div class="tl-row">
-        <button id="playBtn" class="tbtn go">Play</button><button id="stopBtn" class="tbtn">Stop</button>
+        <button id="playBtn" class="tbtn go" title="Play or pause (Space)">Play</button>
+        <button id="stopBtn" class="tbtn">Stop</button>
         <span id="timeLbl">0.00 / 2.00 s</span>
-        <select id="clipSel"></select>
-        <button id="newClipBtn" class="tbtn">New</button><button id="dupClipBtn" class="tbtn">Duplicate</button><button id="renClipBtn" class="tbtn">Rename</button><button id="delClipBtn" class="tbtn">Delete</button>
-        <select id="presetSel"></select><button id="addPresetBtn" class="tbtn go">Add ready-made</button>
-        <span class="sp"></span>
-        <label>Length (s) <input id="durIn" type="number" min="0.2" max="60" step="0.1" value="2" /></label>
-        <label><input id="loopCk" type="checkbox" checked /> Loop</label>
-        <select id="speedSel"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+        <select id="clipSel" aria-label="Animation clip"></select>
+        <details id="clipActions">
+          <summary class="tbtn">Clip settings</summary>
+          <div class="clip-popover">
+            <div class="tl-row">
+              <button id="newClipBtn" class="tbtn">New</button><button id="dupClipBtn" class="tbtn">Duplicate</button><button id="renClipBtn" class="tbtn">Rename</button><button id="delClipBtn" class="tbtn">Delete</button>
+            </div>
+            <div class="tl-row">
+              <select id="presetSel" aria-label="Animation preset"></select><button id="addPresetBtn" class="tbtn go">Add preset</button>
+            </div>
+            <div class="tl-row">
+              <label>Length (s) <input id="durIn" type="number" min="0.2" max="60" step="0.1" value="2" /></label>
+              <label><input id="loopCk" type="checkbox" checked /> Loop</label>
+              <select id="speedSel" aria-label="Playback speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+            </div>
+          </div>
+        </details>
+        <button id="timelineToggle" class="tbtn" aria-expanded="true" aria-controls="track timelineKeys">Hide keys</button>
       </div>
-      <div id="track"><div id="ticks"></div><div id="keysLayer"></div><div id="playhead"></div></div>
-      <div class="tl-row">
-        <button id="setKeyBtn" class="tbtn key">Set key (K)</button><button id="delKeyBtn" class="tbtn">Delete key</button>
-        <select id="easeSel"><option value="smooth">Smooth</option><option value="linear">Linear</option><option value="hold">Hold</option></select>
-        <label><input id="autoCk" type="checkbox" checked /> Auto-key when I pose</label>
-        <span class="sp"></span>
-        <span style="font-size:12px;color:var(--muted);font-weight:600">Drag the bar to scrub. Drag a diamond to retime it. Space plays.</span>
+      <div id="track" title="Drag to scrub. Drag a keyframe to change its time."><div id="ticks"></div><div id="keysLayer"></div><div id="playhead"></div></div>
+      <div class="tl-row timeline-keys" id="timelineKeys">
+        <button id="setKeyBtn" class="tbtn key" title="Set keyframe (K)">Set key</button><button id="delKeyBtn" class="tbtn">Delete key</button>
+        <select id="easeSel" aria-label="Keyframe easing"><option value="smooth">Smooth</option><option value="linear">Linear</option><option value="hold">Hold</option></select>
+        <label><input id="autoCk" type="checkbox" checked /> Auto-key</label>
       </div>
     </section>
   </main>
@@ -2924,6 +2946,20 @@ function fillClipSel() {
   if (activeTab === 'bot') renderTab();
 }
 function initTimeline() {
+  const timelineToggle = $('timelineToggle'), clipActions = $('clipActions');
+  timelineToggle.onclick = () => {
+    const collapsed = $('timeline').classList.toggle('collapsed');
+    timelineToggle.setAttribute('aria-expanded', String(!collapsed));
+    timelineToggle.textContent = collapsed ? 'Show keys' : 'Hide keys';
+  };
+  document.addEventListener('pointerdown', event => {
+    if (clipActions.open && !clipActions.contains(event.target)) clipActions.open = false;
+  });
+  clipActions.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    clipActions.open = false;
+    clipActions.querySelector('summary').focus();
+  });
   $('playBtn').onclick = () => { stopWardrobePreview(); if (!curClip().keys.length) { toast('Pose the figure and press Set key to add keyframes first'); return; } if (!playing && T >= curClip().dur - 0.001) T = 0; playing = !playing; $('playBtn').textContent = playing ? 'Pause' : 'Play'; };
   $('stopBtn').onclick = () => { playing = false; $('playBtn').textContent = 'Play'; seek(0); };
   $('track').onpointerdown = e => {
@@ -3070,6 +3106,8 @@ function renderTab() {
   const tabs = $('tabs'); tabs.innerHTML = '';
   TABS.forEach(t => { const b = mkEl('button', 'tab' + (t.id === activeTab ? ' active' : ''), t.label); b.style.setProperty('--c', t.c); b.onclick = () => { if (t.id !== 'clothes') stopWardrobePreview(); activeTab = t.id; renderTab(); }; tabs.appendChild(b); });
   const body = $('tabBody'), keep = body.scrollTop; body.innerHTML = '';
+  body.classList.toggle('wardrobe-body', activeTab === 'clothes');
+  $('wardrobeNav').replaceChildren();
   poseSliders = [];
   ({ body: tabBody, face: tabFace, size: tabSize, pose: tabPose, clothes: tabClothes, attach: tabAttach, render: tabRender, bot: tabBot })[activeTab](body);
   body.scrollTop = keep;
@@ -3890,10 +3928,8 @@ function tabClothes(body) {
     body.scrollTop = 0;
     renderTab();
   };
-  const nav = mkEl('div', 'wardrobe-nav');
-  chips(nav, [['outfits','Outfits'],['clothing','Clothing'],['gear','Gear'],['preview','Preview']],
+  chips($('wardrobeNav'), [['outfits','Outfits'],['clothing','Clothing'],['gear','Gear'],['preview','Preview']],
     key => switchView('section', key), key => key === wardrobeSection);
-  body.appendChild(nav);
   if (wardrobeSection === 'outfits') { wardrobeOutfits(body); return; }
   if (wardrobeSection === 'preview') { wardrobePreviewSettings(body); return; }
 
