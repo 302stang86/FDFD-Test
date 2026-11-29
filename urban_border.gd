@@ -3,15 +3,25 @@ class_name ArenaBorderGenerator
 
 enum Barrier { BUILDING, CHAIN_LINK, WOOD_FENCE, RUBBLE, DESTROYED_CAR }
 
+const BUILDING_MODELS: Array[PackedScene] = [
+	preload("res://assets/models/building_brick.glb"),
+	preload("res://assets/models/building_boarded.glb"),
+	preload("res://assets/opengameart/industrial/warehouse_facade.tscn"),
+]
+const CHAIN_LINK_MODELS: Array[PackedScene] = [preload("res://assets/models/chain_link_fence.glb")]
+const WOOD_FENCE_MODELS: Array[PackedScene] = [preload("res://assets/models/wood_fence.glb")]
+const RUBBLE_MODELS: Array[PackedScene] = [preload("res://assets/models/rubble_pile.glb")]
+const CAR_WRECK_MODELS: Array[PackedScene] = [preload("res://assets/models/car_wreck.glb")]
+
 @export var grid_scale := 3.0
 @export var wall_height := 3.5
 
 @export_group("Barrier Prefabs")
-@export var building_scenes: Array[PackedScene] = []
-@export var chain_link_scenes: Array[PackedScene] = []
-@export var wood_fence_scenes: Array[PackedScene] = []
-@export var rubble_scenes: Array[PackedScene] = []
-@export var destroyed_car_scenes: Array[PackedScene] = []
+@export var building_scenes: Array[PackedScene] = BUILDING_MODELS
+@export var chain_link_scenes: Array[PackedScene] = CHAIN_LINK_MODELS
+@export var wood_fence_scenes: Array[PackedScene] = WOOD_FENCE_MODELS
+@export var rubble_scenes: Array[PackedScene] = RUBBLE_MODELS
+@export var destroyed_car_scenes: Array[PackedScene] = CAR_WRECK_MODELS
 
 const LOOP: Array[Vector2i] = [
 	Vector2i(2, 1), Vector2i(3, 1), Vector2i(3, 2), Vector2i(4, 2), Vector2i(4, 1),
@@ -30,20 +40,33 @@ const LOOP: Array[Vector2i] = [
 const GRID_CENTER := Vector2(7.5, 7.5)
 const BAY_LENGTH := 6.0 # keep in sync with BAY in blender/make_urban_props.py
 
-func generate_border(collision_host: Node3D) -> void:
+func generate_border(collision_host: Node3D, outline := PackedVector2Array()) -> void:
 	var colliders := StaticBody3D.new()
 	colliders.name = "UrbanBorderColliders"
 	collision_host.add_child(colliders)
-	for index in range(LOOP.size()):
-		var start := world_point(LOOP[index])
-		var finish := world_point(LOOP[(index + 1) % LOOP.size()])
-		build_segment(start, finish, index, colliders)
+	if outline.is_empty():
+		for index in LOOP.size():
+			build_segment(world_point(LOOP[index]), world_point(LOOP[(index + 1) % LOOP.size()]), index, colliders)
+		return
 
-func draw_footprint() -> void:
-	var polygon := PackedVector2Array()
-	for vertex in LOOP:
-		var point := world_point(vertex)
-		polygon.append(Vector2(point.x, point.z))
+	var index := 0
+	var styles := [Barrier.BUILDING, Barrier.CHAIN_LINK, Barrier.WOOD_FENCE, Barrier.RUBBLE, Barrier.DESTROYED_CAR]
+	for edge in outline.size():
+		var a := outline[edge]
+		var b := outline[(edge + 1) % outline.size()]
+		var pieces := maxi(1, ceili(a.distance_to(b) / 15.0))
+		for piece in pieces:
+			var start := a.lerp(b, float(piece) / pieces)
+			var end := a.lerp(b, float(piece + 1) / pieces)
+			build_segment(Vector3(start.x, 0, start.y), Vector3(end.x, 0, end.y), index, colliders, styles[index % styles.size()])
+			index += 1
+
+func draw_footprint(outline := PackedVector2Array()) -> void:
+	var polygon := outline
+	if polygon.is_empty():
+		for vertex in LOOP:
+			var point := world_point(vertex)
+			polygon.append(Vector2(point.x, point.z))
 	var triangles := Geometry2D.triangulate_polygon(polygon)
 	if triangles.is_empty():
 		return
@@ -66,14 +89,14 @@ func world_point(point: Vector2i) -> Vector3:
 	var centered := (Vector2(point) - GRID_CENTER) * grid_scale
 	return Vector3(centered.x, 0, centered.y)
 
-func build_segment(start: Vector3, finish: Vector3, index: int, colliders: StaticBody3D) -> void:
+func build_segment(start: Vector3, finish: Vector3, index: int, colliders: StaticBody3D, forced_type := -1) -> void:
 	var edge := finish - start
 	var length := edge.length()
 	if length < 0.05:
 		return
 	var midpoint := (start + finish) * 0.5
 	var yaw := atan2(edge.x, edge.z)
-	var type := barrier_type(length, index)
+	var type := forced_type if forced_type >= 0 else barrier_type(length, index)
 	var collider := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	var thickness := 1.55 if type == Barrier.BUILDING else 0.22
