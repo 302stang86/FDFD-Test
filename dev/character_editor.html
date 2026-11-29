@@ -3146,6 +3146,17 @@ function tabBot(body) {
   }
   updateBotExportStatus();
 }
+const inchesFromCentimeters = centimeters => (centimeters / 2.54).toFixed(1) + ' in';
+const feetAndInchesFromMeters = meters => {
+  const tenthsOfAnInch = Math.round(meters * 1000 / 2.54);
+  const feet = Math.floor(tenthsOfAnInch / 120);
+  const inches = (tenthsOfAnInch % 120) / 10;
+  return feet + ' ft ' + inches + ' in';
+};
+const showRangeValue = (input, label, text) => {
+  label.textContent = text;
+  input.setAttribute('aria-valuetext', text);
+};
 const live = () => queueRebuild(true), done = () => {
   if (state.kitMatchPattern) matchKitPattern();
   const note = $('wardrobeChecks');
@@ -3160,8 +3171,8 @@ function makeCtl(c, obj, onInput, onChange) {
   w.className = 'ctl';
   if (c.t === 'r') {
     w.innerHTML = `<div class="ctl-row"><span>${c.l}</span><b></b></div><input type="range" min="${c.min}" max="${c.max}" step="${c.step}">`;
-    const inp = w.querySelector('input'), val = w.querySelector('b'); inp.value = obj[c.k]; val.textContent = c.f(obj[c.k]);
-    inp.addEventListener('input', () => { obj[c.k] = +inp.value; val.textContent = c.f(+inp.value); onInput && onInput(c.k); });
+    const inp = w.querySelector('input'), val = w.querySelector('b'); inp.value = obj[c.k]; showRangeValue(inp, val, c.f(obj[c.k]));
+    inp.addEventListener('input', () => { obj[c.k] = +inp.value; showRangeValue(inp, val, c.f(+inp.value)); onInput && onInput(c.k); });
     inp.addEventListener('change', () => { onChange && onChange(c.k); });
   } else if (c.t === 's') {
     w.innerHTML = `<div class="ctl-row"><span>${c.l}</span></div><select>${c.opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`;
@@ -3237,7 +3248,7 @@ function tabBody(body) {
   chips(body, Object.keys(FIT_TYPES).map(k => [k, k]), k => { applyBodyType(state.sex, k); }, k => state.fit === k);
   body.appendChild(makeCtl(H_('Other shapes')));
   chips(body, Object.keys(BODY_PRESETS).map(k => [k, k]), k => { Object.assign(state, clone(DEFAULTS_BODY()), BODY_PRESETS[k], { sex: 'neutral', fit: 'none' }); queueRebuild(false); renderTab(); save(); });
-  add(body, R_('height', 'Height', 0.9, 2.2, 0.01, v => (+v).toFixed(2) + ' m'));
+  add(body, R_('height', 'Height', 0.9, 2.2, 0.01, feetAndInchesFromMeters));
   add(body, R_('figure', 'Figure', 0, 1, 0.01, v => v < 0.35 ? 'Feminine' : v > 0.65 ? 'Masculine' : 'Neutral'));
   add(body, R_('build', 'Weight and bulk', 0, 1, 0.01, v => v < 0.3 ? 'Slim' : v > 0.7 ? 'Heavy' : 'Average'));
   add(body, R_('muscle', 'Muscle definition', 0, 1, 0.01, pct));
@@ -3354,7 +3365,7 @@ function postureCtl(body) {
 let poseSliders = [];
 function syncPoseUI() {
   poseSliders.forEach(s => { const v = state.pose[BONES[s.bi].n][s.c]; s.inp.value = v; s.val.textContent = Math.round(v) + '°'; });
-  if (poseRoot) poseRoot.forEach((s, i) => { s.inp.value = state.root[i] * 100; s.val.textContent = (state.root[i] * 100).toFixed(1) + ' cm'; });
+  if (poseRoot) poseRoot.forEach((s, i) => { s.inp.value = state.root[i] * 100; showRangeValue(s.inp, s.val, inchesFromCentimeters(state.root[i] * 100)); });
 }
 let poseRoot = null, handSide = 'B';
 function fingerCurl(sd, f) { const d = BONES[FI[sd][f][1]]; return state.pose[d.n][d.curlC]; }
@@ -3397,8 +3408,8 @@ function tabPose(body) {
   poseRoot = [];
   [['Left / right', 0], ['Up / down', 1], ['Forward / back', 2]].forEach(([l, i]) => {
     const w = mkEl('div', 'ctl'); w.innerHTML = `<div class="ctl-row"><span>${l}</span><b></b></div><input type="range" min="-120" max="120" step="0.5">`;
-    const inp = w.querySelector('input'), val = w.querySelector('b'); inp.value = state.root[i] * 100; val.textContent = (state.root[i] * 100).toFixed(1) + ' cm';
-    inp.addEventListener('input', () => { state.root[i] = +inp.value / 100; val.textContent = (+inp.value).toFixed(1) + ' cm'; applyPoseNow(); });
+    const inp = w.querySelector('input'), val = w.querySelector('b'); inp.value = state.root[i] * 100; showRangeValue(inp, val, inchesFromCentimeters(state.root[i] * 100));
+    inp.addEventListener('input', () => { state.root[i] = +inp.value / 100; showRangeValue(inp, val, inchesFromCentimeters(+inp.value)); applyPoseNow(); });
     inp.addEventListener('change', () => poseChanged(true)); body.appendChild(w); poseRoot.push({ inp, val });
   });
   body.appendChild(makeCtl(H_('Hands and fingers')));
@@ -3626,7 +3637,7 @@ function tabClothes(body) {
   add(body, S_('topZip', 'Front zipper', [['none', 'None'], ['half', 'Half zip'], ['zip', 'Full zip']])); add(body, S_('topPocket', 'Top pockets', [['none', 'None'], ['chest', 'Chest pocket'], ['kangaroo', 'Kangaroo pocket']])); add(body, C_('zipColor', 'Zipper / hardware color', PAL.cloth), state, null, null);
   add(body, H_('Decals · Graphic and jersey number'));
   add(body, S_('gfxSrc', 'Design', GFX_LIST)); add(body, S_('gfxPos', 'Position', [['chestC', 'Center chest'], ['chestL', 'Left chest'], ['chestR', 'Right chest'], ['belly', 'Lower front'], ['sleeveL','Left sleeve'], ['sleeveR','Right sleeve'], ['back', 'Back']]));
-  add(body, R_('gfxSize', 'Width', 3, 36, 0.5, v => (+v).toFixed(1) + ' cm')); add(body, C_('gfxColor', 'Design color', PAL.cloth), state, null, null); add(body, C_('gfxColor2', 'Design color 2', PAL.cloth), state, null, null);
+  add(body, R_('gfxSize', 'Width', 3, 36, 0.5, inchesFromCentimeters)); add(body, C_('gfxColor', 'Design color', PAL.cloth), state, null, null); add(body, C_('gfxColor2', 'Design color 2', PAL.cloth), state, null, null);
   const gt = mkEl('input', 'txt'); gt.type = 'text'; gt.maxLength = 10; gt.placeholder = 'Text or number'; gt.value = state.gfxText || ''; gt.oninput = () => { state.gfxText = gt.value; queueRebuild(false); save(); }; body.appendChild(gt);
   upBtn(body, 'gfx');
   add(body, H_('Bottom'));
@@ -3649,7 +3660,7 @@ function tabClothes(body) {
   add(body, H_('Decals · Patch and name tape'));
   add(body, S_('patchSrc', 'Patch', [['none', 'None'], ['nametape', 'Name tape'], ['embroidered','Embroidered FDEC'], ['reflective','Reflective name tape'], ['shield', 'Shield emblem'], ['custom', 'Custom image (upload)']]));
   add(body, S_('patchPos', 'Position', [['chestL', 'Left chest'], ['chestR', 'Right chest'], ['chestC', 'Center chest'], ['sleeveL','Left sleeve'], ['sleeveR','Right sleeve'], ['back', 'Back']]));
-  add(body, R_('patchSize', 'Width', 3, 30, 0.5, v => (+v).toFixed(1) + ' cm'));
+  add(body, R_('patchSize', 'Width', 3, 30, 0.5, inchesFromCentimeters));
   const pt = mkEl('input', 'txt'); pt.type = 'text'; pt.maxLength = 12; pt.placeholder = 'Name tape text'; pt.value = state.patchText || ''; pt.oninput = () => { state.patchText = pt.value; queueRebuild(false); save(); }; body.appendChild(pt);
   upBtn(body, 'patch');
   add(body, H_('Paintball protection and pads'));
@@ -3681,7 +3692,7 @@ function tabAttach(body) {
   chips(body, Object.keys(WEAPONS).map(k => [k, WEAPONS[k]]), k => addWeapon(k));
   body.appendChild(makeCtl(H_('Import your own mesh')));
   const drop = mkEl('button', 'drop', 'Choose a .glb, .gltf or .obj file<br><small>or drag one onto the 3D view</small>'); drop.onclick = () => $('fileIn').click(); body.appendChild(drop);
-  body.appendChild(mkEl('div', 'note', 'Imported items are scaled to about 20 cm, then parented to a joint so they move with it. New items attach to the joint you last selected in the Pose tab. Offsets are in centimeters along the figure\'s T-pose axes.'));
+  body.appendChild(mkEl('div', 'note', 'Imported items are scaled to about 8 inches, then parented to a joint so they move with it. New items attach to the joint you last selected in the Pose tab. Offsets are in inches along the figure\'s T-pose axes.'));
   if (atts.length) {
     body.appendChild(makeCtl(H_('Added items')));
     const list = mkEl('div', 'att-list');
@@ -3694,7 +3705,7 @@ function tabAttach(body) {
     body.appendChild(makeCtl(S_('bone', 'Attach to', BONES.map((b, i) => [i, b.disp])), a, null, () => refreshAttachment(a)));
     const upd = () => applyAttTransform(a);
     const px = new Proxy({}, { get: (_, k) => a.pos[k], set: (_, k, v) => { a.pos[k] = v; return true; } }), rx = new Proxy({}, { get: (_, k) => a.rot[k], set: (_, k, v) => { a.rot[k] = v; return true; } });
-    ['Offset left-right', 'Offset up-down', 'Offset forward-back'].forEach((l, i) => body.appendChild(makeCtl({ t: 'r', l, k: i, min: -40, max: 40, step: 0.1, f: v => (+v).toFixed(1) + ' cm' }, px, upd, upd)));
+    ['Offset left-right', 'Offset up-down', 'Offset forward-back'].forEach((l, i) => body.appendChild(makeCtl({ t: 'r', l, k: i, min: -40, max: 40, step: 0.1, f: inchesFromCentimeters }, px, upd, upd)));
     ['Rotate X', 'Rotate Y', 'Rotate Z'].forEach((l, i) => body.appendChild(makeCtl({ t: 'r', l, k: i, min: -180, max: 180, step: 1, f: v => Math.round(v) + '°' }, rx, upd, upd)));
     body.appendChild(makeCtl(R_('scale', 'Size', 0.1, 6, 0.01, pct), a, upd, upd));
     [['sx', 'Stretch X'], ['sy', 'Stretch Y'], ['sz', 'Stretch Z']].forEach(([k, l]) => body.appendChild(makeCtl(R_(k, l, 0.1, 4, 0.01, pct), a, upd, upd)));
