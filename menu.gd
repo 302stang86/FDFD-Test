@@ -552,21 +552,29 @@ func build_stage() -> void:
 	showcase_camera = stage_camera(scene_root, 1)
 	lineup_camera = stage_camera(background_view, 2)
 	stage.resized.connect(func(): layout_showcase())
+	add_showcase_arrow(stage_area, -1)
+	add_showcase_arrow(stage_area, 1)
 	var caption_wrap := menu_panel(content, Color("#161537d9"))
 	caption_wrap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var caption := HBoxContainer.new()
-	caption.add_theme_constant_override("separation", 16)
-	caption_wrap.add_child(caption)
-	var previous := menu_button(caption, "‹", step_showcase.bind(-1))
-	previous.tooltip_text = "Previous operative"
-	previous.accessibility_name = "Previous operative"
-	stage_name = heading(caption, "", 20, Color("#f5f7ff"))
-	stage_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var next := menu_button(caption, "›", step_showcase.bind(1))
-	next.tooltip_text = "Next operative"
-	next.accessibility_name = "Next operative"
+	stage_name = heading(caption_wrap, "", 20, Color("#f5f7ff"))
+	stage_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var hint := heading(content, "Drag to rotate selected operative", 14, Color("#a6afdc"))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+func add_showcase_arrow(parent: Control, step: int) -> void:
+	var arrow := menu_button(parent, "‹" if step < 0 else "›", step_showcase.bind(step))
+	arrow.name = "PreviousOperative" if step < 0 else "NextOperative"
+	arrow.tooltip_text = "Previous operative" if step < 0 else "Next operative"
+	arrow.accessibility_name = arrow.tooltip_text
+	arrow.add_theme_font_size_override("font_size", 24)
+	arrow.anchor_left = 0.19 if step < 0 else 0.81
+	arrow.anchor_right = arrow.anchor_left
+	arrow.anchor_top = 0.73
+	arrow.anchor_bottom = arrow.anchor_top
+	arrow.offset_left = -25
+	arrow.offset_right = 25
+	arrow.offset_top = -24
+	arrow.offset_bottom = 24
 
 func stage_camera(parent: Node, layer: int) -> Camera3D:
 	var camera := Camera3D.new()
