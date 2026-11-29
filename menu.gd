@@ -57,7 +57,12 @@ var navigation_buttons: Dictionary = {}
 var active_drawer := ""
 var stage: SubViewportContainer
 var turntable: Node3D
-var showcase: Node3D
+var showcase_camera: Camera3D
+var lineup_camera: Camera3D
+var lineup: Dictionary = {}
+var lineup_tween: Tween
+var lineup_revision := 0
+var featured_skin := -1
 var stage_name: Label
 var personality_label: Label
 var summary: Label
@@ -257,14 +262,18 @@ func _ready() -> void:
 	show_drawer("Match Rules" if size.x >= 900.0 else "")
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or active_drawer != "Operative" or outfits == null:
+	if not is_visible_in_tree():
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
+		PAINT_BUTTON.spawn_paint_splatter(get_viewport(), event.position)
+	elif event is InputEventScreenTouch and event.pressed:
+		PAINT_BUTTON.spawn_paint_splatter(get_viewport(), event.position)
+	if active_drawer != "Operative" or outfits == null:
 		return
 	if event is InputEventKey and event.pressed and not outfits.get_popup().visible:
 		if event.keycode == KEY_UP or event.keycode == KEY_DOWN:
 			var step := -1 if event.keycode == KEY_UP else 1
-			var index := wrapi(outfits.selected + step, 0, outfits.item_count)
-			outfits.select(index)
-			outfits.item_selected.emit(index)
+			step_showcase(step)
 			get_viewport().set_input_as_handled()
 
 func update_menu_layout() -> void:
@@ -359,6 +368,8 @@ func heading(parent: Control, value: String, font_size: int, color: Color) -> La
 
 func menu_button(parent: Control, value: String, callback: Callable, painted := false) -> Button:
 	var button: Button = PAINT_BUTTON.new() if painted else Button.new()
+	if painted:
+		button.pointer_splatter_from_menu = true
 	button.text = value
 	button.custom_minimum_size.y = 44
 	parent.add_child(button)
@@ -480,16 +491,31 @@ func build_stage() -> void:
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var content := VBoxContainer.new()
 	panel.add_child(content)
+	var stage_area := Control.new()
+	stage_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(stage_area)
+	var backdrop := SubViewportContainer.new()
+	backdrop.stretch = true
+	backdrop.stretch_shrink = 2
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.self_modulate = Color(0.74, 0.79, 0.94, 0.34)
+	stage_area.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var background_view := SubViewport.new()
+	background_view.transparent_bg = true
+	background_view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	backdrop.add_child(background_view)
 	stage = SubViewportContainer.new()
 	stage.stretch = true
-	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.gui_input.connect(rotate_showcase)
-	content.add_child(stage)
+	stage_area.add_child(stage)
+	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	stage.add_child(viewport)
+	background_view.world_3d = viewport.find_world_3d()
 	var scene_root := Node3D.new()
 	viewport.add_child(scene_root)
 	var world := WorldEnvironment.new()
@@ -522,36 +548,134 @@ func build_stage() -> void:
 	scene_root.add_child(plinth)
 	turntable = Node3D.new()
 	scene_root.add_child(turntable)
-	var camera := Camera3D.new()
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 1.79
-	camera.position = Vector3(0.8, 1.05, 4.5)
-	scene_root.add_child(camera)
-	camera.look_at(Vector3(0, 0.74, 0))
-	camera.make_current()
+	showcase_camera = stage_camera(scene_root, 1)
+	lineup_camera = stage_camera(background_view, 2)
+	stage.resized.connect(func(): layout_showcase())
 	var caption_wrap := menu_panel(content, Color("#161537d9"))
 	caption_wrap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var caption := HBoxContainer.new()
 	caption.add_theme_constant_override("separation", 16)
 	caption_wrap.add_child(caption)
+	var previous := menu_button(caption, "‹", step_showcase.bind(-1))
+	previous.tooltip_text = "Previous operative"
+	previous.accessibility_name = "Previous operative"
 	stage_name = heading(caption, "", 20, Color("#f5f7ff"))
 	stage_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var hint := heading(content, "Drag to rotate", 14, Color("#a6afdc"))
+	var next := menu_button(caption, "›", step_showcase.bind(1))
+	next.tooltip_text = "Next operative"
+	next.accessibility_name = "Next operative"
+	var hint := heading(content, "Drag to rotate selected operative", 14, Color("#a6afdc"))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
+func stage_camera(parent: Node, layer: int) -> Camera3D:
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.cull_mask = layer
+	camera.position = Vector3(0, 0.94, 5.2)
+	parent.add_child(camera)
+	camera.look_at(Vector3(0, 0.70, 0))
+	camera.make_current()
+	return camera
+
+func step_showcase(step: int) -> void:
+	var index := wrapi(outfits.selected + step, 0, outfits.item_count)
+	outfits.select(index)
+	outfits.item_selected.emit(index)
+
 func refresh_showcase() -> void:
-	if is_instance_valid(showcase):
-		showcase.queue_free()
-	showcase = CHARACTER_PREVIEW.new()
-	turntable.add_child(showcase)
-	showcase.setup(outfits.selected, false)
-	var profile := ROSTER.profile(outfits.selected)
+	var selected := outfits.selected
+	var profile := ROSTER.profile(selected)
 	stage_name.text = "%s · %s" % [outfits.text, profile[2]]
 	personality_label.text = profile[3]
+	lineup_revision += 1
+	var revision := lineup_revision
+	var already_present: bool = lineup.has(selected) and lineup[selected].visible
+	var selected_model := ensure_showcase_model(selected)
+	if featured_skin >= 0 and not already_present:
+		var direction := -signf(lineup_offset(featured_skin))
+		selected_model.position = Vector3(direction * 0.63, 0.0, -0.9)
+		selected_model.scale = Vector3.ONE * 0.84
+	layout_showcase(featured_skin >= 0)
+	featured_skin = selected
+	fill_showcase_lineup(revision)
+
+func fill_showcase_lineup(revision: int) -> void:
+	for slot in [-1, 1, -2, 2]:
+		await get_tree().process_frame
+		if revision != lineup_revision:
+			return
+		if absi(slot) > lineup_radius():
+			continue
+		var index := wrapi(outfits.selected + slot, 0, outfits.item_count)
+		if not lineup.has(index):
+			ensure_showcase_model(index)
+
+func ensure_showcase_model(skin: int) -> Node3D:
+	if lineup.has(skin):
+		return lineup[skin]
+	var figure := CHARACTER_PREVIEW.new()
+	turntable.add_child(figure)
+	figure.setup(skin, false)
+	figure.process_mode = Node.PROCESS_MODE_DISABLED
+	lineup[skin] = figure
+	place_showcase_model(skin, null)
+	return figure
+
+func lineup_offset(skin: int) -> int:
+	var middle := floori(outfits.item_count * 0.5)
+	return wrapi(skin - outfits.selected + middle, 0, outfits.item_count) - middle
+
+func lineup_radius() -> int:
+	return 2 if stage.size.x / maxf(stage.size.y, 1.0) >= 1.42 else 1
+
+func set_showcase_layer(figure: Node3D, layer: int) -> void:
+	for mesh in figure.find_children("*", "GeometryInstance3D", true, false):
+		mesh.layers = layer
+
+func layout_showcase(animate := false) -> void:
+	if showcase_camera == null or outfits == null or lineup.is_empty():
+		return
+	var aspect := stage.size.x / maxf(stage.size.y, 1.0)
+	showcase_camera.size = maxf(1.69, 1.02 / maxf(aspect, 0.45))
+	lineup_camera.size = showcase_camera.size
+	if lineup_tween != null:
+		lineup_tween.kill()
+	lineup_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) if animate else null
+	for skin in lineup:
+		place_showcase_model(skin, lineup_tween)
+	if not animate:
+		fill_showcase_lineup(lineup_revision)
+
+func place_showcase_model(skin: int, tween: Tween) -> void:
+	var figure: Node3D = lineup[skin]
+	var slot := lineup_offset(skin)
+	figure.visible = absi(slot) <= lineup_radius()
+	if not figure.visible:
+		figure.process_mode = Node.PROCESS_MODE_DISABLED
+		return
+	var foreground := slot == 0
+	figure.process_mode = Node.PROCESS_MODE_INHERIT if foreground else Node.PROCESS_MODE_DISABLED
+	set_showcase_layer(figure, 1 if foreground else 2)
+	var aspect := stage.size.x / maxf(stage.size.y, 1.0)
+	var spacing := clampf(aspect * 0.33, 0.39, 0.74)
+	var destination := Vector3(slot * spacing, 0.0, 0.14 if foreground else -0.74 - absi(slot) * 0.15)
+	var model_scale := 1.10 if foreground else (0.88 if absi(slot) == 1 else 0.73)
+	var facing := figure.rotation.y if foreground else -signf(slot) * 0.16
+	if tween == null:
+		figure.position = destination
+		figure.scale = Vector3.ONE * model_scale
+		figure.rotation.y = facing
+	else:
+		tween.tween_property(figure, "position", destination, 0.32)
+		tween.tween_property(figure, "scale", Vector3.ONE * model_scale, 0.32)
+		tween.tween_property(figure, "rotation:y", facing, 0.32)
 
 func rotate_showcase(event: InputEvent) -> void:
 	if event is InputEventScreenDrag or (event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT):
-		turntable.rotate_y(event.relative.x * 0.012)
+		if outfits != null and lineup.has(outfits.selected):
+			if lineup_tween != null and lineup_tween.is_running():
+				layout_showcase()
+			lineup[outfits.selected].rotate_y(event.relative.x * 0.012)
 		stage.accept_event()
 
 func show_help() -> void:

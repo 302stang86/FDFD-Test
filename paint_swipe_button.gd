@@ -16,6 +16,7 @@ var swipe := 0.0
 var press_flash := 0.0
 var touch_input := false
 var keyboard_input := false
+var pointer_splatter_from_menu := false
 var focus_ring := false
 
 func _ready() -> void:
@@ -81,9 +82,10 @@ func play_press_effect() -> void:
 	scale = Vector2.ONE * 0.94
 	press_tween = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 	press_tween.tween_property(self, "scale", Vector2.ONE, 0.20)
-	spawn_paint_splatter(hit_pos)
+	if keyboard_input or not pointer_splatter_from_menu:
+		spawn_paint_splatter(get_viewport(), hit_pos)
 
-func spawn_paint_splatter(hit_pos: Vector2) -> void:
+static func spawn_paint_splatter(viewport: Viewport, hit_pos: Vector2) -> void:
 	if droplet_texture == null:
 		var edge := Gradient.new()
 		edge.set_color(0, Color.WHITE)
@@ -118,5 +120,5 @@ func spawn_paint_splatter(hit_pos: Vector2) -> void:
 	particles.position = hit_pos
 	particles.z_index = 100
 	particles.finished.connect(particles.queue_free)
-	get_viewport().add_child(particles)
+	viewport.add_child(particles)
 	particles.emitting = true
