@@ -2,6 +2,7 @@ extends RefCounted
 
 const ROSTER := preload("res://character_roster.gd")
 const SLOT := 5
+const BUNDLED_FILE := "res://assets/models/characters/bunny_cosplay.glb.gz"
 const FILE := "user://dev_bunny_cosplay.glb"
 const MAX_BYTES := 40 * 1024 * 1024
 const ACTIONS := {
@@ -21,9 +22,24 @@ const ACTIONS := {
 }
 const LOOPS := ["Idle", "Walk", "Run", "Crouch", "CrouchWalk", "Climb"]
 
+static var bundled_checked := false
+static var bundled_bot
+
 var scene: PackedScene
 var personality := SLOT
 var height := 1.5
+
+static func bundled():
+	if not bundled_checked:
+		bundled_checked = true
+		var candidate := new()
+		var compressed := FileAccess.get_file_as_bytes(BUNDLED_FILE)
+		var error := candidate.import_glb(compressed.decompress_dynamic(MAX_BYTES, FileAccess.COMPRESSION_GZIP), false)
+		if error.is_empty():
+			bundled_bot = candidate
+		else:
+			push_warning("Default Bunny Cosplay model could not be loaded: " + error)
+	return bundled_bot
 
 static func editor_config() -> Dictionary:
 	var profiles := []
@@ -34,7 +50,7 @@ static func editor_config() -> Dictionary:
 func load_saved() -> String:
 	var file := FileAccess.open(FILE, FileAccess.READ)
 	if file == null:
-		return "No saved replacement. The original Bunny Cosplay is active."
+		return "No saved DEV replacement. The default Bunny Cosplay is active."
 	if file.get_length() > MAX_BYTES:
 		return "The saved GLB exceeds 40 MB."
 	return import_glb(file.get_buffer(file.get_length()), false)

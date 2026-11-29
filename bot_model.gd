@@ -33,6 +33,8 @@ var stains: Array[MeshInstance3D] = []
 
 func setup(skin: int, allied: bool, replacement: DEV_BOT = null) -> void:
 	skin_id = skin
+	if replacement == null and skin == DEV_BOT.SLOT:
+		replacement = DEV_BOT.bundled()
 	if replacement != null:
 		model = Node3D.new()
 		add_child(model)
@@ -43,6 +45,7 @@ func setup(skin: int, allied: bool, replacement: DEV_BOT = null) -> void:
 		imported_skeleton = imported.find_children("*", "Skeleton3D", true, false)[0]
 		imported_animation.animation_finished.connect(func(_clip: StringName): action_priority = 0)
 		update_imported_motion()
+		imported_animation.advance(0.0)
 	else:
 		model = CHARACTER_MODELS.make(skin)
 		add_child(model)
