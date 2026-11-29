@@ -2081,6 +2081,21 @@ const OUTFITS = {
   'Tactical': { top: 'long', topColor: '#2b2e31', topPattern: 'urban', bottom: 'pants', bottomColor: '#2b2e31', bottomPattern: 'urban', shoes: 'boots', shoeColor: '#17171b', soleColor: '#17141c', laceColor: '#17141c', gloves: 'gloves', gloveColor: '#17171b', belt: 'belt', beltColor: '#17171b', armor: 'heavy', armorColor: '#25282b', armorPattern: 'solid', headgear: 'army', headColor: '#2b2e31', glasses: 'sun' }
 };
 
+const ROSTER_LOOKS = {
+  'Army fatigues': { ...OUTFITS.Army, build: 0.56, muscle: 0.49 },
+  'Ninja': { ...OUTFITS.Ninja, build: 0.34, hair: 'none' },
+  'Clown': { ...OUTFITS.Casual, topColor: '#db354b', topSplit: 'raglan', topColorB: '#ffdb57', bottomColor: '#38268a', bottomPattern: 'polka', bottomColor2: '#e8c94b', headgear: 'tophat', headColor: '#522552', hairColor: '#e34a24' },
+  'Firefighter': { ...OUTFITS.Firefighter, topColor: '#b69a60', bottomColor: '#a08858', topSplit: 'hoop', topColorB: '#e8e663', bottomStripe: 'double', stripeColor: '#e8e663', topZip: 'zip' },
+  'Police officer': { ...OUTFITS.Police, patchSrc: 'shield', patchText: 'FDFD' },
+  'Robot': { ...OUTFITS.Tactical, skinKind: 'metal', skin: '#a5b6bc', hair: 'none', topColor: '#657e86', bottomColor: '#62767e', armorColor: '#879ba2', headColor: '#687f87', glasses: 'goggles', lensColor: '#36cce9' },
+  'Emo': { ...OUTFITS.Casual, top: 'hoodie', topColor: '#27202e', bottomColor: '#24202a', headgear: 'none', hairColor: '#221829', shoeColor: '#29222d', build: 0.3 },
+  'Patchwork Jester': { ...OUTFITS.Casual, top: 'tunic', topColor: '#61415e', topSplit: 'raglan', topColorB: '#af6645', bottomPattern: 'checker', bottomColor: '#392341', bottomColor2: '#a97753', headgear: 'beret', headColor: '#7f3b4f' },
+  'Trail Scout': { ...OUTFITS.Army, topColor: '#9d7d55', topPattern: 'solid', bottomColor: '#585a3a', bottomPattern: 'solid', headgear: 'bucket', headColor: '#ab8d60', armor: 'none', pack: 'small', packColor: '#60513d' },
+  'Wraprunner': { ...OUTFITS.Ninja, topColor: '#a2927a', bottomColor: '#716658', headColor: '#c5b49e', beltColor: '#584c40', topSplit: 'hoop', topColorB: '#c2b29a', bottomStripe: 'double', stripeColor: '#b7a38a' },
+  'Revenant': { ...OUTFITS.Army, skin: '#82927d', topColor: '#586650', bottomColor: '#3a4236', armorColor: '#474c43', clothWear: 0.85, clothDirt: 0.55, clothAge: 0.65, postSlump: 0.4 },
+  'Armored Sentinel': { ...OUTFITS.Tactical, topColor: '#4b505a', armorColor: '#575d69', glasses: 'goggles', lensColor: '#ffa523', shoulderW: 1.09, build: 0.65 }
+};
+
 /* ---------------- state ---------------- */
 function newState() { const s = clone(DEFAULTS); s.pose = poseFrom('relaxed'); s.root = [0, 0, 0]; return s; }
 let state = newState();
@@ -3039,6 +3054,14 @@ function upBtn(body, slot) {
 function tabClothes(body) {
   body.appendChild(makeCtl(H_('Outfit presets')));
   chips(body, Object.keys(OUTFITS).map(k => [k, k]), k => { Object.assign(state, OUTFITS['None'], OUTFITS[k]); queueRebuild(false); renderTab(); save(); });
+  add(body, H_('Field Day roster looks'));
+  chips(body, Object.keys(ROSTER_LOOKS).map(name => [name, name]), name => {
+    const pose = state.pose, root = state.root;
+    state = Object.assign(newState(), ROSTER_LOOKS[name], { pose, root });
+    queueRebuild(false);
+    renderTab();
+    save();
+  });
   body.appendChild(mkEl('div', 'note', 'Clothing is cut from the current body and bound to the same skeleton, so it fits every body type and bends with every pose and animation. Patterns, fabric weave and patches are baked into real image textures, so they export in the GLB. Uploaded images stay in this browser session only.'));
   add(body, H_('Top'));
   add(body, S_('top', 'Style', [['none', 'None'], ['tee', 'T-shirt'], ['long', 'Long sleeve'], ['tank', 'Tank top'], ['vest', 'Vest'], ['coat', 'Jacket / turnout coat'], ['crop', 'Crop top'], ['croptank', 'Crop tank'], ['tunic', 'Long tee / tunic'], ['sweater', 'Sweater'], ['turtle', 'Turtleneck'], ['hoodie', 'Hoodie']]));

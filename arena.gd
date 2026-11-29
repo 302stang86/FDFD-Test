@@ -75,7 +75,8 @@ signal menu_requested
 
 const MAGAZINES := [16, 6, 4]
 const RELOAD_TIMES := [2.0, 0.85, 1.5]
-const SHOT_INTERVALS := [0.11, 0.85, 1.15]
+const FIRE_RATE_MULTIPLIER := 1.5
+const SHOT_INTERVALS := [0.11 / FIRE_RATE_MULTIPLIER, 0.85 / FIRE_RATE_MULTIPLIER, 1.15 / FIRE_RATE_MULTIPLIER]
 
 var marker_id := 0
 var map_id := 0
@@ -608,7 +609,7 @@ func _physics_process(delta: float) -> void:
 	var aiming := (touch.held("AIM") if touch != null else Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and reload <= 0.0
 	var reload_progress := 1.0 - reload / float(RELOAD_TIMES[marker_id]) if reload > 0.0 else 0.0
 	marker_view.animate(delta, aiming, reload_progress, movement.length() > 0.1 and player.is_on_floor())
-	cooldown = maxf(cooldown - delta, 0)
+	cooldown = maxf(cooldown - delta, -delta)
 	if fire_requested:
 		fire_requested = false
 		shoot()
@@ -692,7 +693,7 @@ func shoot() -> void:
 		ammo -= 1
 		if ammo == 0:
 			reload = 0.01 if cheats.get("fast_reload", false) else RELOAD_TIMES[marker_id]
-	cooldown = SHOT_INTERVALS[marker_id]
+	cooldown += SHOT_INTERVALS[marker_id]
 	shot_audio.play()
 	marker_view.punch()
 	crosshair.fired()
