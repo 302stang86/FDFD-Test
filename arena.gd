@@ -113,6 +113,8 @@ var crosshair_color := CROSSHAIR.RETICLE_COLORS[3]
 var crosshair_size := CROSSHAIR.DEFAULT_SIZE
 var player_paint := PLAYER_PAINT
 var countdown_label: Label
+var respawn_screen: ColorRect
+var respawn_number: Label
 var countdown_left := COUNTDOWN_DURATION
 var go_left := 0.0
 var bots: Array[CharacterBody3D] = []
@@ -253,6 +255,7 @@ func _ready() -> void:
 	if mobile_mode:
 		touch = TOUCH_CONTROLS.new()
 		overlay.add_child(touch)
+	create_respawn_screen(overlay)
 	create_loss_popup(overlay)
 	bot_ai = BOT_AI.new(self, difficulty)
 	if online_client == null:
@@ -418,6 +421,7 @@ func start_match() -> void:
 		player.collision_layer = player_collision_layer
 		marker_view.show()
 	player_respawn_left = 0.0
+	respawn_screen.hide()
 	bot_respawns.clear()
 	for mark in arena_splats.get_children():
 		mark.queue_free()
@@ -514,7 +518,7 @@ func _physics_process(delta: float) -> void:
 		if not online_peer_loaded:
 			countdown_label.text = "Waiting…"
 			return
-	elif not has_controls:
+	elif not has_controls and player_respawn_left <= 0.0:
 		return
 	if touch != null and touch.consume("MENU"):
 		return_from_loss()
@@ -547,7 +551,7 @@ func _physics_process(delta: float) -> void:
 		bot_ai.update(delta)
 		update_hud()
 		return
-	if outcome != "":
+	if outcome != "" or not has_controls:
 		update_hud()
 		return
 	var direction := Vector3(
@@ -928,10 +932,11 @@ func update_timed_respawns(delta: float) -> void:
 		bot_respawns.remove_at(index)
 
 func update_timed_respawn_countdown() -> void:
-	if player_respawn_left > 0.0:
+	respawn_screen.visible = player_respawn_left > 0.0
+	if respawn_screen.visible:
 		crosshair.hide()
-		countdown_label.show()
-		countdown_label.text = "Respawn in %d" % ceili(player_respawn_left)
+		countdown_label.hide()
+		respawn_number.text = str(ceili(player_respawn_left))
 	else:
 		update_countdown()
 
@@ -998,6 +1003,32 @@ func update_countdown() -> void:
 	countdown_label.visible = countdown_left > 0.0 or go_left > 0.0
 	countdown_label.text = str(ceili(countdown_left)) if countdown_left > 0.0 else "GO!"
 
+func create_respawn_screen(overlay: CanvasLayer) -> void:
+	respawn_screen = ColorRect.new()
+	respawn_screen.color = Color.BLACK
+	respawn_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	respawn_screen.hide()
+	overlay.add_child(respawn_screen)
+	respawn_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	respawn_screen.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var stack := VBoxContainer.new()
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(stack)
+
+	var title := Label.new()
+	title.text = "Toasted"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 48)
+	stack.add_child(title)
+	respawn_number = Label.new()
+	respawn_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	respawn_number.add_theme_font_size_override("font_size", 64)
+	stack.add_child(respawn_number)
+
 func create_loss_popup(overlay: CanvasLayer) -> void:
 	loss_popup = ColorRect.new()
 	loss_popup.color = Color("#0a1015bb")
@@ -1035,6 +1066,7 @@ func show_loss_popup() -> void:
 	show_match_result("Failed-No PTO Approved")
 
 func show_match_result(label: String) -> void:
+	respawn_screen.hide()
 	outcome = label
 	result_message.text = label
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
