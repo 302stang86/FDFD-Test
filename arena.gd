@@ -135,6 +135,7 @@ var time_left := TIMED_SECONDS
 var player_respawn_left := 0.0
 var player_collision_layer := 0
 var bot_respawns: Array[Dictionary] = []
+var respawn_candidates: Array[Vector3] = []
 var team_hits := [0, 0]
 var touch: TOUCH_CONTROLS
 var result_message: Label
@@ -347,7 +348,7 @@ func clear_paintballs() -> void:
 		ball.mesh.queue_free()
 	paintballs.clear()
 
-func clear_spawn_points(ignore_active_actors: bool) -> Array[Vector3]:
+func clear_spawn_points() -> Array[Vector3]:
 	var nav_map := bot_ai.nav_region.get_navigation_map()
 	var outline := urban_footprint() if map_id == URBAN_MAP else PackedVector2Array()
 	var candidates: Array[Vector3] = []
@@ -355,11 +356,10 @@ func clear_spawn_points(ignore_active_actors: bool) -> Array[Vector3]:
 	clearance.size = Vector3(1.7, 1.65, 1.7)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = clearance
-	if ignore_active_actors:
-		var excluded: Array[RID] = [player.get_rid()]
-		for bot in bots:
-			excluded.append(bot.get_rid())
-		query.exclude = excluded
+	var excluded: Array[RID] = [player.get_rid()]
+	for bot in bots:
+		excluded.append(bot.get_rid())
+	query.exclude = excluded
 	var space := get_world_3d().direct_space_state
 	for x in range(-44, 45, 4):
 		for z in range(-44, 45, 4):
@@ -375,7 +375,8 @@ func clear_spawn_points(ignore_active_actors: bool) -> Array[Vector3]:
 	return candidates
 
 func random_spawn_positions(enemy_count: int, ally_count: int) -> Array[Vector3]:
-	var candidates := clear_spawn_points(true)
+	var candidates := clear_spawn_points()
+	respawn_candidates = candidates.duplicate()
 	if candidates.size() < enemy_count + ally_count + 1:
 		push_warning("Not enough clear spawn points to start the match.")
 		return []
@@ -854,22 +855,33 @@ func hurt_player() -> void:
 
 
 func distant_respawn_point(include_player: bool) -> Vector3:
-	var candidates := clear_spawn_points(false)
-	var distances: Array[float] = []
-	var best_distance := 0.0
-	for point in candidates:
-		var nearest := INF
+	# Reuse points sampled at match start. Only check live collisions at the
+	# best points, so several respawns cannot each trigger a full map scan.
+	var ranked: Array[Vector4] = []
+	for point in respawn_candidates:
+		var nearest := 96.0
 		if include_player:
-			nearest = point.distance_to(player.position)
+			nearest = minf(nearest, point.distance_to(player.position))
 		for bot in bots:
 			nearest = minf(nearest, point.distance_to(bot.position))
-		var distance := minf(nearest, 96.0)
-		distances.append(distance)
-		best_distance = maxf(best_distance, distance)
+		ranked.append(Vector4(point.x, point.y, point.z, nearest))
+	ranked.sort_custom(func(a: Vector4, b: Vector4): return a.w > b.w)
+	var clearance := BoxShape3D.new()
+	clearance.size = Vector3(1.7, 1.65, 1.7)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = clearance
+	var space := get_world_3d().direct_space_state
 	var distant: Array[Vector3] = []
-	for index in range(candidates.size()):
-		if distances[index] >= best_distance - 6.0:
-			distant.append(candidates[index])
+	var best_clear := -INF
+	for index in range(mini(ranked.size(), 24)):
+		var candidate := ranked[index]
+		if candidate.w < best_clear - 6.0:
+			break
+		var point := Vector3(candidate.x, candidate.y, candidate.z)
+		query.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP * 0.90)
+		if space.intersect_shape(query, 1).is_empty():
+			best_clear = maxf(best_clear, candidate.w)
+			distant.append(point)
 	return Vector3.INF if distant.is_empty() else distant.pick_random()
 
 func update_timed_respawns(delta: float) -> void:
@@ -908,6 +920,7 @@ func update_timed_respawns(delta: float) -> void:
 			continue
 		var point := distant_respawn_point(player_respawn_left <= 0.0)
 		if point == Vector3.INF:
+			pending.left = 0.25
 			continue
 		var bot := actor(point, true, pending.team, pending.skin)
 		bots.append(bot)
