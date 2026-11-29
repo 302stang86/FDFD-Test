@@ -36,6 +36,7 @@ const BROWSER_CLIENT := """
   let generation = 0;
   let pc = null, channel = null, peer = null, signaling = false;
   let pose = null, shots = [], won = false, peerLoaded = false, arenaConditions = null;
+  let drops = [], pickups = [], pitch = 0;
   const timed = (task, message, ms = 10000) => {
     let timer;
     return Promise.race([task, new Promise((_, reject) => {
@@ -96,6 +97,7 @@ const BROWSER_CLIENT := """
     pc = channel = null;
     signaling = false;
     pose = null; shots = []; won = false; peerLoaded = false; arenaConditions = null;
+    drops = []; pickups = []; pitch = 0;
     Object.assign(state, { code: '', mode: '', phase: '', guest: false, ready: false, otherReady: false, other: -1, connected: false, status });
   }
 
@@ -124,7 +126,15 @@ const BROWSER_CLIENT := """
       let message;
       try { message = JSON.parse(data); } catch { return; }
       if (!message || typeof message !== "object") return;
-      if (Array.isArray(message.p) && message.p.length === 6 && message.p.every(Number.isFinite)) pose = message.p;
+      if (Array.isArray(message.p) && message.p.length === 6 && message.p.every(Number.isFinite)) {
+        pose = message.p;
+        if (Number.isFinite(message.q) && Math.abs(message.q) <= 1.45) pitch = message.q;
+      }
+      if (!seat.host && Array.isArray(message.d) && message.d.length === 5 && drops.length < 24 &&
+          message.d.every(Number.isFinite) && Number.isSafeInteger(message.d[0]) && message.d[0] > 0 &&
+          Number.isInteger(message.d[1]) && message.d[1] >= 0 && message.d[1] <= 5) drops.push(message.d);
+      if (!seat.host && Array.isArray(message.g) && message.g.length === 2 && pickups.length < 24 &&
+          Number.isSafeInteger(message.g[0]) && message.g[0] > 0 && [0, 1].includes(message.g[1])) pickups.push(message.g);
       if (Array.isArray(message.s) && message.s.length === 7 && message.s.every(Number.isFinite) && shots.length < 24) shots.push(message.s);
       if (message.w === true) won = true;
       if (message.l === true) peerLoaded = true;
@@ -192,8 +202,8 @@ const BROWSER_CLIENT := """
   window.fieldDayRooms = {
     read() { return JSON.stringify(state); },
     take() {
-      const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded, a: arenaConditions });
-      shots = []; won = false;
+      const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded, a: arenaConditions, q: pitch, d: drops, g: pickups });
+      shots = []; won = false; drops = []; pickups = [];
       return packet;
     },
     send(raw) {

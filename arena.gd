@@ -29,6 +29,7 @@ const ARENA_SCENERY := preload("res://arena_scenery.gd")
 const STREET_PROPS := preload("res://street_props.gd")
 const PLAYER_BODY := preload("res://player_body.gd")
 const CONDITIONS := preload("res://arena_conditions.gd")
+const SUPPLY_DROPS := preload("res://supply_drops.gd")
 const MAP_LAYOUT := preload("res://map_layout.gd")
 const SPLAT_SECONDS := 4.0
 const PAINT_SPLAT := preload("res://paint_splat.gd")
@@ -154,6 +155,9 @@ var paintball_mesh: SphereMesh
 var spawn := Vector3(0, 0.1, 35)
 var ammo := 16
 var health := MAX_HEALTH
+var hit_row: HBoxContainer
+var armor_hit_style: StyleBoxFlat
+var supplies: SUPPLY_DROPS
 var reload := 0.0
 var cooldown := 0.0
 var outcome := ""
@@ -295,6 +299,8 @@ func _ready() -> void:
 		overlay.add_child(touch)
 	create_respawn_screen(overlay)
 	create_loss_popup(overlay)
+	supplies = SUPPLY_DROPS.new(self)
+	add_child(supplies)
 	bot_ai = BOT_AI.new(self, difficulty)
 	if online_client == null:
 		bot_ai.bake_map()
@@ -316,7 +322,7 @@ func actor(point: Vector3, is_bot: bool = false, team: int = 0, skin: int = 0) -
 		body.set_meta("skin", skin)
 		add_bot_part(body, Vector3(0, 0.55, 0), Vector3(0.55, 0.95, 0.4))
 		add_bot_part(body, Vector3(0, 1.26, 0), Vector3(0.42, 0.42, 0.42))
-		body.set_meta("health", MAX_HEALTH)
+		body.set_meta("health", base_hit_limit())
 		body.set_meta("crouched", false)
 		var sprite := BOT_MODEL.new()
 		body.add_child(sprite)
@@ -498,7 +504,13 @@ func start_match() -> void:
 	jump_buffer_left = 0.0
 	camera.rotation.x = 0
 	marker_view.reset_motion()
-	health = MAX_HEALTH
+	for effect in ["rapid_fire", "armor_hits", "pickup_laser", "laser_color", "cloak_seconds", "extra_hits"]:
+		if effect == "pickup_laser" and player.has_meta(effect):
+			player.get_meta(effect).queue_free()
+		if player.has_meta(effect):
+			player.remove_meta(effect)
+	supplies.reset()
+	health = base_hit_limit()
 	time_left = TIMED_SECONDS
 	team_hits = [0, 0]
 	if touch != null:
@@ -569,6 +581,7 @@ func _physics_process(delta: float) -> void:
 		update_countdown()
 		update_hud()
 		return
+	supplies.update_drops(delta)
 	if go_left > 0.0:
 		go_left = maxf(0.0, go_left - delta)
 		if go_left == 0.0 and player_respawn_left <= 0.0:
@@ -640,6 +653,7 @@ func _physics_process(delta: float) -> void:
 	var aiming := (touch.held("AIM") if touch != null else Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and reload <= 0.0
 	var reload_progress := 1.0 - reload / float(RELOAD_TIMES[marker_id]) if reload > 0.0 else 0.0
 	marker_view.animate(delta, aiming, reload_progress, movement.length() > 0.1 and player.is_on_floor())
+	supplies.update_player_laser()
 	cooldown = maxf(cooldown - delta, -delta)
 	if fire_requested:
 		fire_requested = false
@@ -724,7 +738,7 @@ func shoot() -> void:
 		ammo -= 1
 		if ammo == 0:
 			reload = 0.01 if cheats.get("fast_reload", false) else RELOAD_TIMES[marker_id]
-	cooldown += SHOT_INTERVALS[marker_id]
+	cooldown += SHOT_INTERVALS[marker_id] * fire_interval_scale(player)
 	shot_audio.play()
 	marker_view.punch()
 	crosshair.fired()
@@ -745,6 +759,7 @@ func update_online_duel(delta: float) -> void:
 	if not packet is Dictionary:
 		return
 	online_peer_loaded = bool(packet.get("l", false))
+	supplies.receive(packet.get("d", []), packet.get("g", []))
 	if not online_host and not online_conditions_received:
 		var conditions = packet.get("a")
 		if conditions is Array and conditions.size() == 2:
@@ -757,7 +772,7 @@ func update_online_duel(delta: float) -> void:
 		online_send_left = 0.05
 		var point := player.position
 		var speed := Vector2(player.velocity.x, player.velocity.z).length()
-		var outgoing := {"p": [point.x, point.y, point.z, player.rotation.y, int(crouched), speed]}
+		var outgoing := {"p": [point.x, point.y, point.z, player.rotation.y, int(crouched), speed], "q": camera.rotation.x}
 		if online_host:
 			outgoing["a"] = [time_of_day, weather]
 			outgoing["l"] = true
@@ -775,6 +790,8 @@ func update_online_duel(delta: float) -> void:
 			set_bot_crouch(opponent, pose[4] == 1)
 			var facing := -Vector3(sin(float(pose[3])), 0.0, cos(float(pose[3])))
 			opponent.get_meta("paint_sprite").update_motion(facing, clampf(pose[5], 0.0, SPEED), delta)
+			var pitch := clampf(float(packet.get("q", 0.0)), -1.45, 1.45)
+			opponent.set_meta("duel_facing", facing * cos(pitch) + Vector3.UP * sin(pitch))
 	opponent.position = opponent.position.lerp(opponent_target, minf(delta * 18.0, 1.0))
 	if bool(packet.get("w", false)):
 		show_match_result("You win!")
@@ -883,20 +900,49 @@ func apply_paint_hit(ball: Paintball, hit: Dictionary) -> void:
 		else:
 			outcome = "Arena cleared! Press Enter to restart."
 
+func base_hit_limit() -> int:
+	return TIMED_RESPAWN_HITS if timed_match else MAX_HEALTH
+
+func hit_limit(body: CharacterBody3D) -> int:
+	return base_hit_limit() + int(body.get_meta("extra_hits", 0))
+
+func fire_interval_scale(body: CharacterBody3D) -> float:
+	return 0.5 if body.get_meta("rapid_fire", false) else 1.0
+
+func absorb_armor_hit(body: CharacterBody3D) -> bool:
+	var remaining := int(body.get_meta("armor_hits", 0))
+	if remaining == 0:
+		return false
+	body.set_meta("armor_hits", remaining - 1)
+	if body == player:
+		update_hit_counter()
+	return true
+
+func heal_from_pickup(body: CharacterBody3D, first_aid: bool) -> void:
+	if first_aid:
+		body.set_meta("extra_hits", int(body.get_meta("extra_hits", 0)) + 1)
+	var remaining := health if body == player else int(body.get_meta("health", base_hit_limit()))
+	var limit := hit_limit(body)
+	remaining = limit if first_aid else mini(limit, remaining + 1)
+	if body == player:
+		health = remaining
+		update_hit_counter()
+	else:
+		body.set_meta("health", remaining)
+
 func hurt_player() -> void:
-	if cheats.get("god_mode", false):
+	if cheats.get("god_mode", false) or player_respawn_left > 0.0 or absorb_armor_hit(player):
 		return
 	if timed_match:
-		if player_respawn_left > 0.0:
-			return
 		team_hits[1] += 1
 		health -= 1
 		update_hit_counter()
-		if MAX_HEALTH - health >= TIMED_RESPAWN_HITS:
+		if health <= 0:
 			player_respawn_left = TIMED_RESPAWN_SECONDS
 			player_collision_layer = player.collision_layer
 			player.collision_layer = 0
 			marker_view.hide()
+			supplies.update_player_laser()
 			fire_requested = false
 			if touch != null:
 				touch.clear_input()
@@ -989,7 +1035,7 @@ func update_timed_respawns(delta: float) -> void:
 				marker_view.show()
 				coyote_left = 0.0
 				jump_buffer_left = 0.0
-				health = MAX_HEALTH
+				health = hit_limit(player)
 				ammo = magazine_size()
 				reload = 0.0
 				cooldown = 0.0
@@ -1008,6 +1054,11 @@ func update_timed_respawns(delta: float) -> void:
 			pending.left = 0.25
 			continue
 		var bot := actor(point, true, pending.team, pending.skin)
+		bot.set_meta("rapid_fire", pending.rapid_fire)
+		bot.set_meta("extra_hits", pending.extra_hits)
+		bot.set_meta("health", hit_limit(bot))
+		if pending.laser >= 0:
+			supplies.equip_laser(bot, pending.laser)
 		bots.append(bot)
 		bot_ai.register(bot, pending.team, bots.size() - 1, bot_personality(pending.skin))
 		bot_respawns.remove_at(index)
@@ -1032,12 +1083,19 @@ func bot_personality(skin: int) -> int:
 	return dev_bot.personality if dev_bot != null and skin == dev_bot.slot else skin
 
 func damage_bot(bot: CharacterBody3D, from: Vector3, scoring_team: int) -> void:
+	if absorb_armor_hit(bot):
+		bot_ai.hit(bot, from)
+		return
 	var remaining := int(bot.get_meta("health")) - 1
 	if timed_match:
 		team_hits[scoring_team] += 1
 		bot.set_meta("health", remaining)
-		if MAX_HEALTH - remaining >= TIMED_RESPAWN_HITS:
-			bot_respawns.append({"left": TIMED_RESPAWN_SECONDS, "team": bot.get_meta("team"), "skin": bot.get_meta("skin")})
+		if remaining <= 0:
+			bot_respawns.append({
+				"left": TIMED_RESPAWN_SECONDS, "team": bot.get_meta("team"), "skin": bot.get_meta("skin"),
+				"rapid_fire": bot.get_meta("rapid_fire", false), "extra_hits": bot.get_meta("extra_hits", 0),
+				"laser": bot.get_meta("laser_color", -1)
+			})
 			remove_tagged_bot(bot)
 			return
 	else:
@@ -1053,6 +1111,8 @@ func remove_tagged_bot(bot: CharacterBody3D) -> void:
 	bots.erase(bot)
 	bot_ai.remove(bot)
 	bot.collision_layer = 0
+	if bot.has_meta("pickup_laser"):
+		bot.get_meta("pickup_laser").hide()
 	var duration: float = bot.get_meta("paint_sprite").play_elimination()
 	if duration <= 0.0:
 		bot.hide()
@@ -1163,45 +1223,64 @@ func return_from_loss() -> void:
 		menu_requested.emit()
 
 func create_hit_counter(overlay: CanvasLayer) -> void:
-	var circle_size := 22
-	var separation := 8
-	var slots := TIMED_RESPAWN_HITS if timed_match else MAX_HEALTH
-	var width := slots * circle_size + (slots - 1) * separation
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", separation)
-	overlay.add_child(row)
-	row.anchor_left = 0.5
-	row.anchor_right = 0.5
-	row.offset_left = -width / 2.0
-	row.offset_right = width / 2.0
-	row.offset_top = 18
-	row.offset_bottom = 18 + circle_size
+	hit_row = HBoxContainer.new()
+	hit_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hit_row.add_theme_constant_override("separation", 8)
+	overlay.add_child(hit_row)
+	hit_row.anchor_left = 0.5
+	hit_row.anchor_right = 0.5
+	hit_row.offset_top = 18
 	empty_hit_style = StyleBoxFlat.new()
 	empty_hit_style.bg_color = Color("#263147")
 	empty_hit_style.border_color = Color("#e8dbff")
 	empty_hit_style.set_border_width_all(2)
-	empty_hit_style.set_corner_radius_all(ceili(circle_size / 2.0))
+	empty_hit_style.set_corner_radius_all(11)
 	filled_hit_style = empty_hit_style.duplicate()
 	filled_hit_style.bg_color = Color("#a34df5")
-	for index in range(slots):
-		var circle := Panel.new()
-		circle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		circle.custom_minimum_size = Vector2(circle_size, circle_size)
-		row.add_child(circle)
-		hit_circles.append(circle)
+	armor_hit_style = empty_hit_style.duplicate()
+	armor_hit_style.bg_color = Color("#3a95f5")
+	armor_hit_style.border_color = Color("#a8d8ff")
 
 func update_hit_counter() -> void:
-	var hits := MAX_HEALTH - health
-	for index in range(hit_circles.size()):
-		var style := filled_hit_style if index < hits else empty_hit_style
-		hit_circles[index].add_theme_stylebox_override("panel", style)
+	var capacity := hit_limit(player)
+	var armor := int(player.get_meta("armor_hits", 0))
+	var slots := capacity + armor
+	while hit_circles.size() > slots:
+		var circle: Panel = hit_circles.pop_back()
+		hit_row.remove_child(circle)
+		circle.queue_free()
+	while hit_circles.size() < slots:
+		var circle := Panel.new()
+		circle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hit_row.add_child(circle)
+		hit_circles.append(circle)
+	var available := maxf(108.0, minf(360.0, get_viewport().get_visible_rect().size.x * 0.42))
+	var gap := 8 if slots <= 8 else 3
+	var circle_size := clampf((available - (slots - 1) * gap) / slots, 6.0, 22.0)
+	var width := slots * circle_size + (slots - 1) * gap
+	hit_row.add_theme_constant_override("separation", gap)
+	hit_row.offset_left = -width / 2.0
+	hit_row.offset_right = width / 2.0
+	hit_row.offset_bottom = 18 + circle_size
+	var hits := capacity - health
+	for index in slots:
+		var circle: Panel = hit_circles[index]
+		circle.custom_minimum_size = Vector2.ONE * circle_size
+		var style := armor_hit_style if index >= capacity else (filled_hit_style if index < hits else empty_hit_style)
+		circle.add_theme_stylebox_override("panel", style)
 
 func update_hud() -> void:
 	var message := "" if loss_popup.visible else outcome
 	if not mobile_mode and outcome.is_empty() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		message = "Click the arena to start the countdown." if countdown_left > 0.0 and online_client == null else "Click the arena to capture the mouse."
 	var status := "Reloading" if reload > 0 else "%d / %d paintballs" % [ammo, magazine_size()]
+	if player.get_meta("rapid_fire", false):
+		status += "   |   Rapid fire ×2"
+	var cloak := ceili(float(player.get_meta("cloak_seconds", 0.0)))
+	if cloak > 0:
+		status += "   |   Cloaked %ds" % cloak
+	if supplies.notice_left > 0.0:
+		message = supplies.notice if message.is_empty() else message + "   |   " + supplies.notice
 	if dev_bot != null:
 		status += "   |   DEV BOT TEST"
 	if not cheats.is_empty():

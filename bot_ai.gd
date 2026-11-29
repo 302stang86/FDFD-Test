@@ -207,6 +207,7 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 			state.ammo = arena.MAGAZINES[state.marker]
 	if state.climbing:
 		tick_climb(bot, state, delta)
+		update_laser(bot, state)
 		return
 	if state.think_left <= 0.0:
 		state.think_left = THINK_INTERVAL[difficulty]
@@ -221,6 +222,7 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 		bot.set_meta("tactical_hidden", false)
 		arena.set_bot_crouch(bot, false)
 		tick_climb(bot, state, delta)
+		update_laser(bot, state)
 		return
 	var concealed := kind == "hide" and bot.position.distance_to(position) < 0.80
 	if concealed and not bot.get_meta("tactical_hidden", false):
@@ -250,6 +252,7 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 			state.tactic.clear()
 			state.hide_cooldown = 2.0
 	follow_path(bot, state, delta)
+	update_laser(bot, state)
 
 func tick_climb(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	var top: Vector3 = state.tactic["top"]
@@ -411,7 +414,7 @@ func visible_target(bot: CharacterBody3D, state: BotState) -> CharacterBody3D:
 	state.visible_count = 0
 	var origin := bot.position + Vector3.UP * (0.78 if bot.get_meta("crouched") else 1.22)
 	for candidate in candidates:
-		if candidate == bot or int(candidate.get_meta("team", 0)) == state.team:
+		if candidate == bot or int(candidate.get_meta("team", 0)) == state.team or float(candidate.get_meta("cloak_seconds", 0.0)) > 0.0:
 			continue
 		var end: Vector3 = candidate.position + Vector3.UP * (0.72 if (arena.crouched if candidate == arena.player else candidate.get_meta("crouched", false)) else 1.12)
 		var difference := end - origin
@@ -535,7 +538,18 @@ func follow_path(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	motion.y = 0.0
 	bot.get_meta("paint_sprite").update_motion(state.facing, motion.length(), delta)
 
+func update_laser(bot: CharacterBody3D, state: BotState) -> void:
+	if not bot.has_meta("pickup_laser"):
+		return
+	var origin := bot.position + Vector3.UP * (0.72 if bot.get_meta("crouched") else 1.22)
+	var aim := origin + state.facing * 48.0
+	if is_instance_valid(state.target) and float(state.target.get_meta("cloak_seconds", 0.0)) <= 0.0:
+		aim = state.target.position + Vector3.UP * 0.9
+	arena.supplies.update_other_laser(bot, origin + origin.direction_to(aim) * 0.33, aim)
+
 func fire(bot: CharacterBody3D, state: BotState) -> void:
+	if float(state.target.get_meta("cloak_seconds", 0.0)) > 0.0:
+		return
 	var origin := bot.position + Vector3.UP * (0.72 if bot.get_meta("crouched") else 1.22)
 	var aim := state.target.position + Vector3.UP * (0.58 if (arena.crouched if state.target == arena.player else state.target.get_meta("crouched", false)) else 0.86)
 	var distance := origin.distance_to(aim)
@@ -556,6 +570,7 @@ func fire(bot: CharacterBody3D, state: BotState) -> void:
 	state.shot_left = maxf(float(arena.SHOT_INTERVALS[state.marker]), 0.22 / arena.FIRE_RATE_MULTIPLIER) * randf_range(1.04, 1.32)
 	if state.burst_left == 0:
 		state.shot_left += randf_range(0.45, 0.88) / arena.FIRE_RATE_MULTIPLIER
+	state.shot_left *= arena.fire_interval_scale(bot)
 	state.ammo -= 1
 	if state.ammo == 0:
 		state.reload_left = arena.RELOAD_TIMES[state.marker]
