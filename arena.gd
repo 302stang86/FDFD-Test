@@ -14,6 +14,8 @@ const MAX_HEALTH := 5
 const TIMED_SECONDS := 180.0
 const TIMED_RESPAWN_HITS := 3
 const TIMED_RESPAWN_SECONDS := 3.0
+const RESPAWN_POINT_COUNT := 20
+const PREFERRED_RESPAWN_DISTANCE := 24.0
 const TOUCH_CONTROLS := preload("res://touch_controls.gd")
 const ARENA_SIZE := 96.0
 const URBAN_MAP := 2
@@ -379,7 +381,7 @@ func clear_spawn_points() -> Array[Vector3]:
 
 func random_spawn_positions(enemy_count: int, ally_count: int) -> Array[Vector3]:
 	var candidates := clear_spawn_points()
-	respawn_candidates = candidates.duplicate()
+	respawn_candidates = build_respawn_pool(candidates)
 	if candidates.size() < enemy_count + ally_count + 1:
 		push_warning("Not enough clear spawn points to start the match.")
 		return []
@@ -858,35 +860,64 @@ func hurt_player() -> void:
 		show_loss_popup()
 
 
+func build_respawn_pool(candidates: Array[Vector3]) -> Array[Vector3]:
+	if candidates.size() <= RESPAWN_POINT_COUNT:
+		return candidates.duplicate()
+
+	# Spread the pool across the arena by adding the point farthest from
+	# the points already chosen. The first point varies each match.
+	var pool: Array[Vector3] = [candidates.pick_random()]
+	var distances := PackedFloat32Array()
+	distances.resize(candidates.size())
+	distances.fill(INF)
+	while pool.size() < RESPAWN_POINT_COUNT:
+		var newest: Vector3 = pool.back()
+		var best_index := 0
+		var best_distance := -1.0
+		for index in range(candidates.size()):
+			var distance := minf(distances[index], candidates[index].distance_squared_to(newest))
+			distances[index] = distance
+			if distance > best_distance:
+				best_distance = distance
+				best_index = index
+		pool.append(candidates[best_index])
+	return pool
+
 func distant_respawn_point(include_player: bool) -> Vector3:
-	# Reuse points sampled at match start. Only check live collisions at the
-	# best points, so several respawns cannot each trigger a full map scan.
-	var ranked: Array[Vector4] = []
-	for point in respawn_candidates:
-		var nearest := 96.0
-		if include_player:
-			nearest = minf(nearest, point.distance_to(player.position))
-		for bot in bots:
-			nearest = minf(nearest, point.distance_to(bot.position))
-		ranked.append(Vector4(point.x, point.y, point.z, nearest))
-	ranked.sort_custom(func(a: Vector4, b: Vector4): return a.w > b.w)
+	var clear_points: Array[Vector3] = []
+	var distances := PackedFloat32Array()
+	var best_distance := 0.0
 	var clearance := BoxShape3D.new()
 	clearance.size = Vector3(1.7, 1.65, 1.7)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = clearance
 	var space := get_world_3d().direct_space_state
-	var distant: Array[Vector3] = []
-	var best_clear := -INF
-	for index in range(mini(ranked.size(), 24)):
-		var candidate := ranked[index]
-		if candidate.w < best_clear - 6.0:
-			break
-		var point := Vector3(candidate.x, candidate.y, candidate.z)
+	for point in respawn_candidates:
 		query.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP * 0.90)
-		if space.intersect_shape(query, 1).is_empty():
-			best_clear = maxf(best_clear, candidate.w)
-			distant.append(point)
-	return Vector3.INF if distant.is_empty() else distant.pick_random()
+		if not space.intersect_shape(query, 1).is_empty():
+			continue
+		var nearest := 96.0
+		if include_player:
+			nearest = minf(nearest, point.distance_to(player.position))
+		for bot in bots:
+			nearest = minf(nearest, point.distance_to(bot.position))
+		clear_points.append(point)
+		distances.append(nearest)
+		best_distance = maxf(best_distance, nearest)
+
+	# Give every clear, sufficiently distant point a chance. In a crowded
+	# arena, pick among the safest available points.
+	if clear_points.is_empty():
+		return Vector3.INF
+	var ranked := distances.duplicate()
+	ranked.sort()
+	var varied_minimum := ranked[maxi(0, ranked.size() - 3)]
+	var minimum := minf(varied_minimum, maxf(best_distance * 0.65, minf(PREFERRED_RESPAWN_DISTANCE, best_distance - 6.0)))
+	var distant: Array[Vector3] = []
+	for index in range(clear_points.size()):
+		if distances[index] >= minimum:
+			distant.append(clear_points[index])
+	return distant.pick_random()
 
 func update_timed_respawns(delta: float) -> void:
 	if player_respawn_left > 0.0:
