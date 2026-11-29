@@ -9,6 +9,7 @@ const CHARACTER_PREVIEW := preload("res://bot_model.gd")
 const CROSSHAIR := preload("res://crosshair.gd")
 const MAP_FILE := "user://arenas.json"
 const DEV_BOT := preload("res://dev_bot.gd")
+const DEV_ACCOUNT_EMAIL_HASH := "989a624e9f99da8294059ede331de09ab85bfacfad2544d21f22bb9e171c5d4e"
 const DEV_EDITOR_FILE := "res://dev/character_editor.html"
 const CONFIG_FILE := "user://field-day.cfg"
 const CHEAT_HASH := "97aa791eaa8aee573cd373f0c352ea67d7788d6aa00849b0eea29ba3f5fcb0e6" # SHA-256 of the cheat password
@@ -27,6 +28,7 @@ var account_button: Button
 var play_button: Button
 var lobby: ROOM_LOBBY
 var dev_button: Button
+var signed_in_email := ""
 var dev_bot: DEV_BOT
 var dev_bot_status := ""
 var dev_save_callback: JavaScriptObject
@@ -283,7 +285,16 @@ func update_menu_layout() -> void:
 	play_dock.custom_minimum_size.x = 0 if compact else 465
 	play_dock.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_SHRINK_END
 
+func can_use_dev() -> bool:
+	return cheats_unlocked or signed_in_email.sha256_text() == DEV_ACCOUNT_EMAIL_HASH
+
+func update_dev_access() -> void:
+	dev_button.visible = can_use_dev()
+	update_menu_layout.call_deferred()
+
 func update_account_button(account_email: String) -> void:
+	signed_in_email = account_email.strip_edges().to_lower()
+	update_dev_access()
 	account_button.text = "Guest" if account_email.is_empty() else "Account"
 	account_button.tooltip_text = account_email
 
@@ -646,8 +657,7 @@ func open_cheats() -> void:
 		var try_unlock := func():
 			if password.text.sha256_text() == CHEAT_HASH:
 				cheats_unlocked = true
-				dev_button.show()
-				update_menu_layout.call_deferred()
+				update_dev_access()
 				for child in form.get_children():
 					child.queue_free()
 				build_cheat_toggles(form)
@@ -661,7 +671,7 @@ func open_cheats() -> void:
 	dialog.popup_centered()
 
 func open_dev() -> void:
-	if not cheats_unlocked:
+	if not can_use_dev():
 		return
 	if dev_bot == null:
 		dev_bot = DEV_BOT.new()
@@ -680,12 +690,14 @@ func open_dev() -> void:
 		open_character_editor())
 	var status := add_dialog_label(form, "")
 	var test := menu_button(form, "Play DEV Test Match", func():
-		if not cheats_unlocked or dev_bot.scene == null:
+		if not can_use_dev() or dev_bot.scene == null:
 			return
 		dialog.hide()
 		dialog.queue_free()
 		play_match(dev_bot))
 	var restore := menu_button(form, "Restore Default Operative", func():
+		if not can_use_dev():
+			return
 		dev_bot_status = dev_bot.restore_original()
 		refresh_dev_status(status, test)
 		dialog.reset_size())
@@ -712,7 +724,7 @@ func pick_test_bot(status: Label, test: Button) -> void:
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.add_filter("*.glb", "Field Day test bot")
 	picker.file_selected.connect(func(path: String):
-		if cheats_unlocked:
+		if can_use_dev():
 			var file := FileAccess.open(path, FileAccess.READ)
 			if file == null or file.get_length() > DEV_BOT.MAX_BYTES:
 				dev_bot_status = "Choose a readable GLB under 40 MB."
@@ -729,8 +741,8 @@ func save_web_test_bot(args: Array) -> void:
 	if args.size() != 1 or not args[0] is JavaScriptObject:
 		return
 	var request: JavaScriptObject = args[0]
-	if not cheats_unlocked or dev_bot == null:
-		request.result = "Unlock Cheat mode to save a test bot."
+	if not can_use_dev() or dev_bot == null:
+		request.result = "Sign in with the DEV account or unlock Cheat mode to save a test bot."
 		return
 	var buffer = request.data
 	if not JavaScriptBridge.is_js_buffer(buffer) or int(buffer.byteLength) > DEV_BOT.MAX_BYTES:
@@ -742,7 +754,7 @@ func save_web_test_bot(args: Array) -> void:
 	request.result = error
 
 func open_character_editor() -> void:
-	if not cheats_unlocked:
+	if not can_use_dev():
 		return
 	var editor_html := FileAccess.get_file_as_string(DEV_EDITOR_FILE)
 	if editor_html.is_empty():
