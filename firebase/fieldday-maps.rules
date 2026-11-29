@@ -1,0 +1,39 @@
+// Add inside match /databases/{database}/documents in the existing rules.
+match /fdfdMaps/{mapId} {
+  function validCatalog() {
+    let data = request.resource.data;
+    return request.auth != null &&
+      mapId.matches('^[a-f0-9]{64}$') &&
+      data.keys().hasAll(['owner', 'title', 'version', 'publishedAt']) &&
+      data.keys().hasOnly(['owner', 'title', 'version', 'publishedAt']) &&
+      data.owner == request.auth.uid &&
+      data.title is string && data.title.size() > 0 && data.title.size() <= 40 &&
+      data.version is string && data.version.matches('^[a-f0-9]{32}$') &&
+      data.publishedAt == request.time &&
+      existsAfter(/databases/$(database)/documents/fdfdMaps/$(mapId)/versions/$(data.version));
+  }
+
+  allow get: if true;
+  allow list: if request.query.limit <= 40;
+  allow create: if validCatalog();
+  allow update: if request.auth != null && resource.data.owner == request.auth.uid && validCatalog();
+  allow delete: if false;
+
+  match /versions/{version} {
+    function catalogAfter() {
+      return getAfter(/databases/$(database)/documents/fdfdMaps/$(mapId)).data;
+    }
+    function validVersion() {
+      let data = request.resource.data;
+      let catalog = catalogAfter();
+      return catalog.owner == request.auth.uid && catalog.version == version &&
+        data.keys().hasAll(['title', 'layout']) && data.keys().hasOnly(['title', 'layout']) &&
+        data.title == catalog.title &&
+        data.layout is string && data.layout.size() > 0 && data.layout.size() <= 160000;
+    }
+
+    allow get: if true;
+    allow list, update, delete: if false;
+    allow create: if request.auth != null && version.matches('^[a-f0-9]{32}$') && validVersion();
+  }
+}

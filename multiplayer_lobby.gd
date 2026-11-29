@@ -1,7 +1,8 @@
 extends VBoxContainer
 
 signal account_changed(account_email: String)
-signal match_ready(host: bool, opponent_skin: int)
+signal match_ready(host: bool, opponent_skin: int, layout: Dictionary)
+signal community_result(result: Dictionary)
 signal connection_lost(message: String)
 signal room_changed(in_room: bool)
 
@@ -44,10 +45,68 @@ const BROWSER_CLIENT := """
     })]).finally(() => clearTimeout(timer));
   };
 
-  function watch(f, room, code, uid, host, session, skin) {
+  let mapResult = null, mapBusy = false, catalogCursor = null;
+  const validMapRef = ref => ref && typeof ref.id === 'string' && /^[a-f0-9]{64}$/.test(ref.id)
+    && typeof ref.version === 'string' && /^[a-f0-9]{32}$/.test(ref.version);
+
+  async function loadMap(f, db, ref) {
+    if (!validMapRef(ref)) throw new Error('Invalid published map reference.');
+    const version = await timed(f.getDocFromServer(f.doc(db, 'fdfdMaps', ref.id, 'versions', ref.version)), 'Map load timed out.');
+    if (!version.exists()) throw new Error('This published map version is unavailable.');
+    const {title, layout} = version.data();
+    if (typeof title !== 'string' || typeof layout !== 'string' || layout.length > 160000) throw new Error('Invalid published map.');
+    const parsed = JSON.parse(layout);
+    if (!parsed || parsed.version !== 2 || !Array.isArray(parsed.objects)) throw new Error('Invalid published map layout.');
+    return {id: ref.id, version: ref.version, title, layout: parsed};
+  }
+
+  async function community(action, input) {
+    if (mapBusy) return;
+    mapBusy = true;
+    try {
+      const { f, auth, db } = await timed(sdk, 'Could not load Firebase.');
+      const args = JSON.parse(input);
+      if (action === 'list' || action === 'more') {
+        if (action === 'list') catalogCursor = null;
+        const constraints = [f.orderBy('publishedAt', 'desc'), f.limit(40)];
+        if (catalogCursor) constraints.push(f.startAfter(catalogCursor));
+        const page = await timed(f.getDocsFromServer(f.query(f.collection(db, 'fdfdMaps'), ...constraints)), 'Map directory timed out.');
+        catalogCursor = page.docs.at(-1) || catalogCursor;
+        mapResult = {action, more: page.size === 40, entries: page.docs.map(doc => {
+          const {title, version} = doc.data();
+          return {id: doc.id, title, version};
+        }).filter(entry => validMapRef(entry) && typeof entry.title === 'string')};
+      } else if (action === 'load') {
+        mapResult = {action, entry: await loadMap(f, db, args)};
+      } else if (action === 'publish') {
+        const owner = auth.currentUser?.uid;
+        if (!owner) throw new Error('Sign in to publish.');
+        const title = args.title.trim(), layout = JSON.stringify(args.layout);
+        if (!title || title.length > 40 || new TextEncoder().encode(layout).length > 160000) throw new Error('Map name or layout exceeds the publishing limit.');
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(owner + '\n' + title));
+        const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        const version = crypto.randomUUID().replaceAll('-', '');
+        const catalog = f.doc(db, 'fdfdMaps', id);
+        const batch = f.writeBatch(db);
+        batch.set(catalog, {owner, title, version, publishedAt: f.serverTimestamp()});
+        batch.set(f.doc(catalog, 'versions', version), {title, layout});
+        await timed(batch.commit(), 'Firebase did not confirm publication.');
+        mapResult = {action, entry: {id, version, title, layout: args.layout}};
+      }
+    } catch (error) {
+      mapResult = {action, error: error.code === 'permission-denied' ? 'Community Maps permission denied. Check the Firebase map rules.' : (error.message || 'Community Maps request failed.')};
+    } finally {
+      mapBusy = false;
+    }
+  }
+
+  function watch(f, db, room, code, uid, host, session, skin, map = null) {
     const own = f.doc(room, 'signals', session, 'seats', host ? 'host' : 'guest');
     const remote = f.doc(room, 'signals', session, 'seats', host ? 'guest' : 'host');
-    const seat = { f, room, uid, host, own, local: { skin, ready: false } };
+    const seat = { f, room, uid, host, own, map, loadingMap: false, mapReady: host, local: { skin, ready: false } };
+    if (host && map) seat.local.map = {id: map.id, version: map.version};
+    state.mapReady = host;
+    state.mapTitle = map?.title || 'Open Field';
     active = seat;
     Object.assign(state, { code, host, mine: skin, mode: 'duel', phase: 'waiting', status: host ? 'Waiting for player 2.' : 'Joining lobby…' });
     unsubscribe = f.onSnapshot(room, snapshot => {
@@ -74,6 +133,21 @@ const BROWSER_CLIENT := """
       if (!Number.isInteger(peer.skin) || peer.skin < 0 || peer.skin > 12) return;
       state.other = peer.skin;
       state.otherReady = peer.ready === true;
+      if (!seat.host && !seat.mapReady && !seat.loadingMap) {
+        if (update.map == null) {
+          seat.mapReady = state.mapReady = true;
+        } else {
+          seat.loadingMap = true;
+          state.status = 'Loading the host’s published map…';
+          loadMap(f, db, update.map).then(map => {
+            if (active !== seat) return;
+            seat.map = map;
+            state.mapTitle = map.title;
+            seat.mapReady = state.mapReady = true;
+            connectIfReady();
+          }).catch(error => { if (active === seat) reset(error.message); });
+        }
+      }
       connectIfReady();
     }, () => { if (active === seat) reset('Could not read the other player. Check the Firebase room rules.'); });
     return publish(seat);
@@ -146,7 +220,7 @@ const BROWSER_CLIENT := """
 
   async function connectIfReady() {
     const seat = active;
-    if (!seat || !state.ready || !state.otherReady) return;
+    if (!seat || !seat.mapReady || !state.ready || !state.otherReady) return;
     if (seat.host && pc && peer.sdp?.type === 'answer' && !pc.remoteDescription) {
       const connection = pc;
       if (connection.signalingState !== 'have-local-offer' || connection.applyingAnswer) return;
@@ -201,6 +275,9 @@ const BROWSER_CLIENT := """
 
   window.fieldDayRooms = {
     read() { return JSON.stringify(state); },
+    community,
+    takeMapResult() { const result = mapResult; mapResult = null; return JSON.stringify(result); },
+    matchLayout() { return JSON.stringify(active?.map?.layout || {}); },
     take() {
       const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded, a: arenaConditions, q: pitch, d: drops, g: pickups });
       shots = []; won = false; drops = []; pickups = [];
@@ -251,7 +328,8 @@ const BROWSER_CLIENT := """
         const skin = Number(second);
         if (!Number.isInteger(skin) || skin < 0 || skin > 12) throw new Error('Choose an operative first.');
         if (action === 'create') {
-          if (first !== 'duel') throw new Error('Choose a match mode.');
+          const ref = JSON.parse(first);
+          const map = ref ? await loadMap(f, db, ref) : null;
           for (let attempt = 0; attempt < 2; attempt++) {
             const code = roomCode();
             const room = f.doc(db, 'fdfdRooms', code);
@@ -259,10 +337,10 @@ const BROWSER_CLIENT := """
               const session = crypto.randomUUID().replaceAll('-', '');
               await timed(f.setDoc(room, {
                 session,
-                hostUid: uid, guestUid: null, mode: first, phase: 'waiting',
+                hostUid: uid, guestUid: null, mode: 'duel', phase: 'waiting',
                 createdAt: f.serverTimestamp(), expiresAt: f.Timestamp.fromMillis(Date.now() + 25 * 60000)
               }), 'Firebase did not confirm room creation.');
-              await watch(f, room, code, uid, true, session, skin);
+              await watch(f, db, room, code, uid, true, session, skin, map);
               return;
             } catch (error) {
               if (error.code !== 'permission-denied') throw error;
@@ -282,7 +360,7 @@ const BROWSER_CLIENT := """
           if (!joined?.exists() || joined.data().guestUid !== uid || joined.data().phase !== 'waiting' || joined.data().mode !== 'duel') {
             throw new Error('Duel room unavailable. Check the code, use a second account, or ask the host for a new room.');
           }
-          await watch(f, room, first, uid, false, joined.data().session, skin);
+          await watch(f, db, room, first, uid, false, joined.data().session, skin);
         }
       } catch (error) {
         const messages = {
@@ -328,6 +406,7 @@ var join_room: Button
 var leave: Button
 var poll_left := 0.0
 var account_email := ""
+var selected_community_map := Callable()
 
 func _ready() -> void:
 	status = Label.new()
@@ -424,7 +503,7 @@ func sign_in_or_register(action: String) -> void:
 	password.clear()
 
 func create_selected_room() -> void:
-	request_room("create", "duel", str(selected_skin.call()))
+	request_room("create", JSON.stringify(selected_community_map.call()), str(selected_skin.call()))
 
 func join_entered_room() -> void:
 	request_room("join", code.text.strip_edges(), str(selected_skin.call()))
@@ -446,6 +525,9 @@ func update_room_ui() -> void:
 	if client == null:
 		status.text = "Could not initialize multiplayer in this browser."
 		return
+	var result = JSON.parse_string(str(client.takeMapResult()))
+	if result is Dictionary:
+		community_result.emit(result)
 	var state = JSON.parse_string(str(client.read()))
 	if not state is Dictionary:
 		return
@@ -460,7 +542,7 @@ func update_room_ui() -> void:
 	status.text = "Contacting Firebase…" if busy else String(state.status)
 	if room_open:
 		status.text = "Duel Lobby · Room %s · %d/2
-%s" % [state.code, 2 if state.guest else 1, status.text]
+%s" % [state.code, 2 if state.guest else 1, String(state.get("mapTitle", "Open Field")) + "\n" + status.text]
 		var mine := int(state.mine)
 		var other := int(state.other)
 		update_seat(local_player, mine, "You · " + ROSTER.profile(mine)[0], "Ready" if state.ready else "Waiting")
@@ -480,7 +562,7 @@ func update_room_ui() -> void:
 	sign_out.visible = signed_in and not room_open
 	for control in [sign_in, register, sign_out, create_room, join_room, leave]:
 		control.disabled = busy
-	go.disabled = busy or not state.guest or int(state.other) < 0 or state.ready
+	go.disabled = busy or not bool(state.get("mapReady", false)) or not state.guest or int(state.other) < 0 or state.ready
 	go.text = "Ready" if state.ready else "Go"
 	if room_open != in_room:
 		in_room = room_open
@@ -490,7 +572,8 @@ func update_room_ui() -> void:
 		connection_lost.emit(String(state.status))
 	if not match_started and room_open and state.phase == "playing" and state.connected:
 		match_started = true
-		match_ready.emit(bool(state.host), int(state.other))
+		var layout = JSON.parse_string(str(client.matchLayout()))
+		match_ready.emit(bool(state.host), int(state.other), layout if layout is Dictionary else {})
 
 func leave_match() -> void:
 	if match_started:

@@ -68,6 +68,14 @@ var personality_label: Label
 var summary: Label
 var display_font: FontVariation
 var saved_maps: Dictionary = {}
+var community_entries: Array = []
+var community_selected: Dictionary = {}
+var community_dialog: AcceptDialog
+var community_list: ItemList
+var community_status: Label
+var community_more: Button
+var community_use: Button
+var community_busy := false
 var arena: Node
 var settings := ConfigFile.new()
 var editor: Node3D
@@ -193,6 +201,8 @@ func _ready() -> void:
 	weather_picker.select(saved_option("weather", 0, weather_picker.item_count))
 	refresh_maps()
 	add_button("Create a map", open_editor)
+	if OS.has_feature("web"):
+		add_button("Community Maps", open_community_maps)
 	home = drawer_views["Match Rules"]
 	mode_picker = segmented_picker("Match mode", ["1v5", "3v3", "6v6"])
 	difficulty_picker = segmented_picker("Bot difficulty", ["Easy", "Normal", "Hard"])
@@ -202,6 +212,11 @@ func _ready() -> void:
 	select_rule(ruleset_picker, saved_option("ruleset", 0, 2))
 	lobby = ROOM_LOBBY.new()
 	lobby.selected_skin = func() -> int: return outfits.selected
+	lobby.selected_community_map = func():
+		if not community_selected.is_empty() and maps.get_selected_metadata() == "community:" + String(community_selected.id):
+			return {"id": community_selected.id, "version": community_selected.version}
+		return null
+	lobby.community_result.connect(on_community_result)
 	lobby.match_ready.connect(play_online_match)
 	lobby.connection_lost.connect(func(message: String):
 		if is_instance_valid(arena) and arena.online_client != null and arena.outcome.is_empty():
@@ -761,6 +776,9 @@ func refresh_maps() -> void:
 	for title in names:
 		maps.add_item(title + " (local)")
 		maps.set_item_metadata(maps.item_count - 1, "local:" + title)
+	if not community_selected.is_empty():
+		maps.add_item(String(community_selected.title) + " (community)")
+		maps.set_item_metadata(maps.item_count - 1, "community:" + String(community_selected.id))
 	maps.select(2)
 	for index in range(maps.item_count):
 		if maps.get_item_metadata(index) == selected:
@@ -784,14 +802,19 @@ func play_match(replacement: DEV_BOT = null) -> void:
 	arena.difficulty = difficulty_picker.selected
 	arena.cheats = cheats.duplicate()
 	if maps.selected >= 3:
-		arena.custom_layout = saved_maps[String(maps.get_selected_metadata()).trim_prefix("local:")]
+		var map_key := String(maps.get_selected_metadata())
+		arena.custom_layout = community_selected.layout if map_key.begins_with("community:") else saved_maps[map_key.trim_prefix("local:")]
 	arena.menu_requested.connect(return_home)
 	hide()
 	add_child(arena)
 
-func play_online_match(host: bool, opponent_skin: int) -> void:
+func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary) -> void:
 	if is_instance_valid(arena):
 		lobby.leave_match()
+		return
+	if not map_layout.is_empty() and not MAP_EDITOR.MAP_LAYOUT.valid_published(map_layout):
+		lobby.leave_match()
+		show_info("Online duel", "This published arena could not be loaded.")
 		return
 	arena = ARENA.instantiate()
 	apply_aim_settings()
@@ -799,7 +822,8 @@ func play_online_match(host: bool, opponent_skin: int) -> void:
 	arena.online_host = host
 	arena.opponent_skin = opponent_skin
 	arena.marker_id = markers.selected
-	arena.map_id = 1
+	arena.map_id = 1 if map_layout.is_empty() else 3
+	arena.custom_layout = map_layout
 	if host:
 		arena.time_override = daylight_picker.selected - 1
 		arena.weather_override = weather_picker.selected - 1
@@ -1015,12 +1039,106 @@ func open_editor() -> void:
 	editor.saved_maps = saved_maps.duplicate(true)
 	editor.map_saved.connect(on_editor_saved)
 	editor.map_deleted.connect(on_editor_deleted)
+	editor.publish_requested.connect(publish_community_map)
 	editor.closed.connect(close_editor)
 	editor.test_requested.connect(test_layout)
 	hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	add_child(editor)
 	editor.make_current()
+
+func open_community_maps() -> void:
+	if is_instance_valid(community_dialog):
+		return
+	community_dialog = AcceptDialog.new()
+	community_dialog.title = "Community Maps"
+	community_dialog.min_size = Vector2i(420, 415)
+	community_dialog.confirmed.connect(community_dialog.queue_free)
+	community_dialog.close_requested.connect(community_dialog.queue_free)
+	var form := VBoxContainer.new()
+	community_dialog.add_child(form)
+	community_status = heading(form, "Choose a published map for solo play or a duel you host.", 14, Color("#dfe5ff"))
+	community_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	community_list = ItemList.new()
+	community_list.custom_minimum_size = Vector2(370, 250)
+	community_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	form.add_child(community_list)
+	var actions := HBoxContainer.new()
+	form.add_child(actions)
+	menu_button(actions, "Refresh", func(): request_community("list", {}))
+	community_more = menu_button(actions, "Load more", func(): request_community("more", {}))
+	community_more.hide()
+	community_use = menu_button(actions, "Select map", func():
+		var selected := community_list.get_selected_items()
+		if not selected.is_empty():
+			request_community("load", community_entries[selected[0]]))
+	community_use.disabled = true
+	community_list.item_selected.connect(func(_index: int): community_use.disabled = community_busy)
+	add_child(community_dialog)
+	community_dialog.popup_centered()
+	community_entries.clear()
+	request_community("list", {})
+
+func request_community(action: String, data: Dictionary) -> void:
+	if community_busy:
+		return
+	var client := JavaScriptBridge.get_interface("fieldDayRooms")
+	if client == null:
+		return
+	community_busy = true
+	if is_instance_valid(community_dialog):
+		community_status.text = "Loading…"
+		community_use.disabled = true
+	client.community(action, JSON.stringify(data))
+
+func publish_community_map(title: String, layout: Dictionary) -> void:
+	if lobby.account_email.is_empty():
+		editor.set_status("Sign in from Account on the main menu, then reopen your saved map to publish.")
+		return
+	if community_busy:
+		editor.set_status("A Community Maps request is already running.")
+		return
+	if not MAP_EDITOR.MAP_LAYOUT.valid_published(layout):
+		editor.set_status("This layout exceeds publishing limits or contains an invalid object.")
+		return
+	editor.set_status("Publishing “%s”…" % title)
+	request_community("publish", {"title": title, "layout": layout})
+
+func on_community_result(result: Dictionary) -> void:
+	community_busy = false
+	var action := String(result.get("action", ""))
+	var error := String(result.get("error", ""))
+	if not error.is_empty():
+		if is_instance_valid(community_dialog):
+			community_status.text = error
+			community_use.disabled = community_list.get_selected_items().is_empty()
+		if action == "publish" and is_instance_valid(editor):
+			editor.set_status(error)
+		return
+	if action == "publish" or action == "load":
+		var entry: Dictionary = result["entry"]
+		if not entry.get("layout") is Dictionary or not MAP_EDITOR.MAP_LAYOUT.valid_published(entry["layout"]):
+			if is_instance_valid(community_dialog):
+				community_status.text = "This map contains an invalid layout."
+			return
+		community_selected = entry
+		refresh_maps()
+		maps.select(maps.item_count - 1)
+		save_match_setup()
+		if is_instance_valid(community_dialog):
+			community_dialog.queue_free()
+		if action == "publish" and is_instance_valid(editor):
+			editor.set_status("Published “%s” to Community Maps." % entry.title)
+	elif is_instance_valid(community_dialog):
+		if action == "list":
+			community_entries.clear()
+			community_list.clear()
+		for entry in result.get("entries", []):
+			community_entries.append(entry)
+			community_list.add_item(String(entry.title))
+		community_more.visible = bool(result.get("more", false))
+		community_use.disabled = community_list.get_selected_items().is_empty()
+		community_status.text = "Choose a map for solo play or a duel you host." if not community_entries.is_empty() else "No maps have been published yet."
 
 func write_maps() -> bool:
 	var file := FileAccess.open(MAP_FILE, FileAccess.WRITE)

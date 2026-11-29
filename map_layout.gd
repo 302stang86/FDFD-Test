@@ -362,3 +362,45 @@ func crosswalk(tool: SurfaceTool, centre: Vector2, direction: Vector2, width: fl
 		var middle: Vector2 = centre + side * offset
 		quad(tool, [middle - direction * 1.2 - side * 0.22, middle + direction * 1.2 - side * 0.22,
 			middle + direction * 1.2 + side * 0.22, middle - direction * 1.2 + side * 0.22], level)
+
+static func valid_published(layout: Dictionary) -> bool:
+	if layout.get("version") != 2 or not layout.get("objects") is Array or layout["objects"].size() > 650:
+		return false
+	var outline = layout.get("border", [])
+	if not outline is Array or (not outline.is_empty() and border_of(layout).is_empty()):
+		return false
+	var props := STREET_PROPS.catalog() + STREET_PROPS.EDITOR_PARTS.LABELS.keys()
+	var total_points := 0
+	for item in layout["objects"]:
+		if not item is Dictionary:
+			return false
+		match item.get("k"):
+			"prop":
+				if not props.has(item.get("id")):
+					return false
+				for key in ["x", "y", "z", "r", "s"]:
+					if not bounded_number(item.get(key), 720.0):
+						return false
+				if item["s"] < 0.05 or item["s"] > 8:
+					return false
+			"wall", "road":
+				var is_wall: bool = item["k"] == "wall"
+				var styles := WALLS if is_wall else ROADS
+				if not styles.has(item.get("t")) or not item.get("p") is Array or item["p"].size() < 2:
+					return false
+				total_points += item["p"].size()
+				if total_points > 1200:
+					return false
+				for point in item["p"]:
+					if not point is Array or point.size() != 2 or not bounded_number(point[0], 144.0) or not bounded_number(point[1], 144.0):
+						return false
+				if is_wall and not bounded_number(item.get("y", 0), 144.0):
+					return false
+				if not is_wall and (not bounded_number(item.get("w"), 24.0) or item["w"] < 1.0):
+					return false
+			_:
+				return false
+	return true
+
+static func bounded_number(value: Variant, limit: float) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and absf(float(value)) <= limit

@@ -13,6 +13,7 @@ signal closed
 signal map_saved(title: String, layout: Dictionary)
 signal map_deleted(title: String)
 signal test_requested(layout: Dictionary)
+signal publish_requested(title: String, layout: Dictionary)
 
 const CONDITIONS := preload("res://arena_conditions.gd")
 const MAP_LAYOUT := preload("res://map_layout.gd")
@@ -318,6 +319,8 @@ func build_ui() -> void:
 	name_edit.custom_minimum_size.x = 170
 	bar.add_child(name_edit)
 	add_button(bar, "Save", save_map, "Save (Ctrl+S). Saving over an existing name replaces that map.")
+	if OS.has_feature("web"):
+		add_button(bar, "Publish Map", publish_map, "Publish the saved layout for all players to play.")
 	open_menu = MenuButton.new()
 	open_menu.text = "Open"
 	open_menu.about_to_popup.connect(refresh_open_menu)
@@ -991,6 +994,14 @@ func finish_pending_border() -> bool:
 func test_current_map() -> void:
 	if finish_pending_border():
 		test_requested.emit(current_layout())
+
+func publish_map() -> void:
+	var title := name_edit.text.strip_edges()
+	if title.is_empty() or dirty or not saved_maps.has(title) or loaded_title != title:
+		set_status("Save this map locally before publishing it.")
+		return
+	var layout: Dictionary = saved_maps[title]
+	ask("Publish “%s” so anyone can play it?" % title, func(): publish_requested.emit(title, layout))
 
 func save_map() -> void:
 	if not finish_pending_border():

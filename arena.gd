@@ -302,7 +302,7 @@ func _ready() -> void:
 	supplies = SUPPLY_DROPS.new(self)
 	add_child(supplies)
 	bot_ai = BOT_AI.new(self, difficulty)
-	if online_client == null:
+	if online_client == null or map_id > URBAN_MAP:
 		bot_ai.bake_map()
 		var navigation_map := bot_ai.nav_region.get_navigation_map()
 		for frame in range(12):
@@ -395,7 +395,7 @@ func clear_paintballs() -> void:
 		ball.mesh.queue_free()
 	paintballs.clear()
 
-func clear_spawn_points() -> Array[Vector3]:
+func clear_spawn_points(deterministic := false) -> Array[Vector3]:
 	var nav_map := bot_ai.nav_region.get_navigation_map()
 	var outline := active_outline
 	var candidates: Array[Vector3] = []
@@ -411,7 +411,7 @@ func clear_spawn_points() -> Array[Vector3]:
 	var limit := floori(arena_edge) - 4
 	for x in range(-limit, limit + 1, 4):
 		for z in range(-limit, limit + 1, 4):
-			var sample := Vector3(x + randf_range(-1.3, 1.3), 0.0, z + randf_range(-1.3, 1.3))
+			var sample := Vector3(x, 0, z) if deterministic else Vector3(x + randf_range(-1.3, 1.3), 0.0, z + randf_range(-1.3, 1.3))
 			var floor_point := NavigationServer3D.map_get_closest_point(nav_map, sample)
 			if floor_point.distance_to(sample) > 1.4 or absf(floor_point.y) > 0.65:
 				continue
@@ -530,6 +530,22 @@ func start_match() -> void:
 		online_client.send(JSON.stringify({"l": true, "a": [time_of_day, weather]}))
 
 func duel_spawn_points() -> Array[Vector3]:
+	if map_id > URBAN_MAP:
+		var candidates := clear_spawn_points(true)
+		if candidates.size() < 2:
+			return []
+		var first := candidates.front() as Vector3
+		var second := candidates.back() as Vector3
+		for point in candidates:
+			if point.distance_squared_to(first) > second.distance_squared_to(first):
+				second = point
+		for point in candidates:
+			if point.distance_squared_to(second) > first.distance_squared_to(second):
+				first = point
+		var pair: Array[Vector3] = [first, second]
+		if not online_host:
+			pair.reverse()
+		return pair
 	var side := 1.0 if online_host else -1.0
 	return [Vector3(0.0, 0.1, side * 18.0), Vector3(0.0, 0.1, -side * 18.0)]
 
@@ -782,7 +798,7 @@ func update_online_duel(delta: float) -> void:
 	var pose = packet.get("p")
 	if pose is Array and pose.size() == 6:
 		var point := Vector3(pose[0], pose[1], pose[2])
-		if absf(point.x) <= ARENA_EDGE and absf(point.z) <= ARENA_EDGE and absf(point.y) < 20.0:
+		if absf(point.x) <= arena_edge and absf(point.z) <= arena_edge and absf(point.y) < 20.0:
 			opponent_target = point
 			if not has_opponent_pose:
 				opponent.position = point
