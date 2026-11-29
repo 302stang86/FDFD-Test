@@ -83,7 +83,7 @@ const BROWSER_CLIENT := """
         if (!owner) throw new Error('Sign in to publish.');
         const title = args.title.trim(), layout = JSON.stringify(args.layout);
         if (!title || title.length > 40 || new TextEncoder().encode(layout).length > 160000) throw new Error('Map name or layout exceeds the publishing limit.');
-        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(owner + '\n' + title));
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(owner + '\\n' + title));
         const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
         const version = crypto.randomUUID().replaceAll('-', '');
         const catalog = f.doc(db, 'fdfdMaps', id);
