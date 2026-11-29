@@ -496,10 +496,10 @@ func build_stage() -> void:
 	content.add_child(stage_area)
 	var backdrop := SubViewportContainer.new()
 	backdrop.stretch = true
-	backdrop.stretch_shrink = 2
+	backdrop.stretch_shrink = 1
 	backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	backdrop.self_modulate = Color(0.74, 0.79, 0.94, 0.34)
+	backdrop.self_modulate = Color(0.89, 0.92, 1.0, 0.66)
 	stage_area.add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var background_view := SubViewport.new()
@@ -619,7 +619,7 @@ func ensure_showcase_model(skin: int) -> Node3D:
 	figure.setup(skin, false)
 	figure.process_mode = Node.PROCESS_MODE_DISABLED
 	lineup[skin] = figure
-	place_showcase_model(skin, null)
+	place_showcase_model(skin, false)
 	return figure
 
 func lineup_offset(skin: int) -> int:
@@ -641,35 +641,62 @@ func layout_showcase(animate := false) -> void:
 	lineup_camera.size = showcase_camera.size
 	if lineup_tween != null:
 		lineup_tween.kill()
-	lineup_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) if animate else null
+	lineup_tween = null
 	for skin in lineup:
-		place_showcase_model(skin, lineup_tween)
+		place_showcase_model(skin, animate)
 	if not animate:
 		fill_showcase_lineup(lineup_revision)
 
-func place_showcase_model(skin: int, tween: Tween) -> void:
-	var figure: Node3D = lineup[skin]
+func place_showcase_model(skin: int, animate: bool) -> void:
+	var figure: CHARACTER_PREVIEW = lineup[skin]
 	var slot := lineup_offset(skin)
 	figure.visible = absi(slot) <= lineup_radius()
 	if not figure.visible:
-		figure.process_mode = Node.PROCESS_MODE_DISABLED
+		set_showcase_idle(figure, 0.0, false)
 		return
 	var foreground := slot == 0
-	figure.process_mode = Node.PROCESS_MODE_INHERIT if foreground else Node.PROCESS_MODE_DISABLED
 	set_showcase_layer(figure, 1 if foreground else 2)
 	var aspect := stage.size.x / maxf(stage.size.y, 1.0)
 	var spacing := clampf(aspect * 0.33, 0.39, 0.74)
 	var destination := Vector3(slot * spacing, 0.0, 0.14 if foreground else -0.74 - absi(slot) * 0.15)
-	var model_scale := 1.10 if foreground else (0.88 if absi(slot) == 1 else 0.73)
-	var facing := figure.rotation.y if foreground else -signf(slot) * 0.16
-	if tween == null:
+	var model_scale := Vector3.ONE * (1.10 if foreground else (0.88 if absi(slot) == 1 else 0.73))
+	var idle_angle := figure.rotation.y if foreground and not animate else -signf(slot) * 0.16
+	var offset := destination - figure.position
+	if not animate or offset.length_squared() < 0.003:
 		figure.position = destination
-		figure.scale = Vector3.ONE * model_scale
-		figure.rotation.y = facing
-	else:
-		tween.tween_property(figure, "position", destination, 0.32)
-		tween.tween_property(figure, "scale", Vector3.ONE * model_scale, 0.32)
-		tween.tween_property(figure, "rotation:y", facing, 0.32)
+		figure.scale = model_scale
+		set_showcase_idle(figure, idle_angle, foreground)
+		return
+	var start := figure.position
+	var start_scale := figure.scale
+	var direction := offset.normalized()
+	var facing := atan2(direction.x, direction.z)
+	var duration := clampf(offset.length() / 1.48, 0.55, 1.5)
+	var speed := offset.length() / duration
+	figure.process_mode = Node.PROCESS_MODE_INHERIT
+	figure.rotation.y = 0.0
+	figure.update_motion(direction, speed, 0.0)
+	figure.update_imported_motion()
+	if lineup_tween == null:
+		lineup_tween = create_tween().set_parallel()
+	lineup_tween.tween_method(func(progress: float):
+		figure.position = start.lerp(destination, progress)
+		figure.scale = start_scale.lerp(model_scale, progress)
+		var turn := smoothstep(0.60, 1.0, progress)
+		var angle := lerp_angle(facing, idle_angle, turn)
+		figure.update_motion(Vector3(sin(angle), 0, cos(angle)), speed, 1.0 / 60.0)
+		if progress >= 1.0:
+			set_showcase_idle(figure, idle_angle, foreground)
+	, 0.0, 1.0, duration)
+
+func set_showcase_idle(figure: CHARACTER_PREVIEW, angle: float, foreground: bool) -> void:
+	figure.rotation.y = angle
+	figure.update_motion(Vector3.BACK, 0.0, 0.0)
+	figure.walk_blend = 0.0
+	figure.update_imported_motion()
+	if not foreground and figure.imported_animation != null:
+		figure.imported_animation.advance(0.14)
+	figure.process_mode = Node.PROCESS_MODE_INHERIT if foreground else Node.PROCESS_MODE_DISABLED
 
 func rotate_showcase(event: InputEvent) -> void:
 	if event is InputEventScreenDrag or (event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT):
