@@ -252,7 +252,33 @@ function zeroPose() { const p = {}; BONES.forEach(b => p[b.n] = [0, 0, 0]); retu
 
 /* ---------------- defaults ---------------- */
 const SIDE_KEYS = ['uaLen', 'uaThk', 'faLen', 'faThk', 'handSz', 'thLen', 'thThk', 'shLen', 'shThk', 'footSz'];
+const WARDROBE_ITEMS = [
+  ['sleeveL', 'Left arm sleeve', [['short', 'Forearm'], ['long', 'Full arm']]],
+  ['sleeveR', 'Right arm sleeve', [['short', 'Forearm'], ['long', 'Full arm']]],
+  ['sockL', 'Left sock', [['ankle', 'Ankle'], ['crew', 'Crew'], ['knee', 'Knee high']]],
+  ['sockR', 'Right sock', [['ankle', 'Ankle'], ['crew', 'Crew'], ['knee', 'Knee high']]],
+  ['baseTop', 'Upper base layer', [['sport', 'Sports bra'], ['bralette', 'Bralette'], ['cami', 'Camisole']]],
+  ['baseBottom', 'Lower base layer', [['briefs', 'Briefs'], ['boxers', 'Boxer briefs'], ['shorts', 'Compression shorts']]],
+  ['choker', 'Choker', [['thin', 'Slim'], ['wide', 'Wide']]],
+  ['watch', 'Watch', [['left', 'Left wrist'], ['right', 'Right wrist']]],
+  ['wristband', 'Wristband', [['left', 'Left wrist'], ['right', 'Right wrist'], ['both', 'Both wrists']]],
+  ['holster', 'Paintball holster', [['left', 'Left hip'], ['right', 'Right hip']]],
+  ['suspenders', 'Suspenders', [['straight', 'Straight back'], ['crossed', 'Crossed back']]],
+  ['utilityPouch', 'Utility pouch', [['left', 'Left hip'], ['right', 'Right hip']]],
+];
+const ANIMAL_PATTERNS = [['leopard', 'Leopard'], ['cheetah', 'Cheetah'], ['animalTiger', 'Tiger fur'], ['zebra', 'Zebra'], ['snakeskin', 'Snakeskin'], ['cowhide', 'Cowhide']];
+const GARMENT_GRAPHICS = [
+  ['Top', 'Top', /^(TopB?|Hood)$/], ['Bottom', 'Bottom', /^Bottom$/],
+  ['Belt', 'Belt', /^Belt$/], ['Shoes', 'Shoes', /^Shoes?$/],
+  ['Gloves', 'Gloves', /^Gloves?$/], ['Armor', 'Armor or chest protector', /^(?:VestFront|VestBack|VestShoulders|ArmorPouch|ArmorCollar)$/],
+  ['Headgear', 'Headgear', /^Headgear/], ['Eyewear', 'Mask or goggle frame', /^(?:PaintballMaskShell|GoggleFrame|GoggleStrap|Glasses)$/],
+  ['Pads', 'Paintball pads', /^(?:KneePad|ElbowPad)/], ['PaintPod', 'Paintball pods', /^PaintPod$/],
+  ...WARDROBE_ITEMS.map(([id, label]) => [id, label, new RegExp('^' + id + '$')]),
+];
+
 const DEFAULTS = {
+  garmentDecals: {},
+  ...Object.fromEntries(WARDROBE_ITEMS.flatMap(([id]) => [[id, 'none'], [id + 'Color', '#343d4a']])),
   sex: 'neutral', fit: 'none', bodyFat: 0.5, bicepSz: 1, calfSz: 1, postCurve: 0, postSlump: 0, postHead: 0, postPelvis: 0, height: 1.75, figure: 0.5, build: 0.45, muscle: 0.25,
   torsoLen: 1, chestW: 1, chestD: 1, waistW: 1, hipsW: 1, shoulderW: 1, belly: 0, bust: 0, glutes: 0,
   headSize: 1, neckLen: 1, neckThk: 1, jaw: 1, earSize: 1, eyeSize: 1, noseSize: 1,
@@ -883,8 +909,8 @@ function applyPoseToBones(bones, J, pose, root, S) {
 function mergeParts(parts) {
   const groups = new Map();
   for (const p of parts) {
-    const key = [p.kind, p.ck || p.c, !!p.double, !!p.vc, p.pk || '', p.ck2 || '', p.sh || '', p.fk || '', p.fab || '', p.decal ? 'd' + p.decal : '', p.tex === false ? 'n' : ''].join('|');
-    if (!groups.has(key)) groups.set(key, { key, spec: { name: p.name, kind: p.kind, ck: p.ck, c: p.c, double: p.double, vc: p.vc, op: p.op, pk: p.pk, ck2: p.ck2, sh: p.sh, fk: p.fk, fab: p.fab, decal: p.decal, tex: p.tex }, geos: [] });
+    const key = [p.kind, p.ck || p.c, !!p.double, !!p.vc, p.pk || '', p.ck2 || '', p.sh || '', p.fk || '', p.fab || '', p.decal ? 'd' + p.decal : '', p.garmentGraphic?.join('/'), p.tex === false ? 'n' : ''].join('|');
+    if (!groups.has(key)) groups.set(key, { key, spec: { name: p.name, kind: p.kind, ck: p.ck, c: p.c, double: p.double, vc: p.vc, op: p.op, pk: p.pk, ck2: p.ck2, sh: p.sh, fk: p.fk, fab: p.fab, decal: p.decal, garmentGraphic: p.garmentGraphic, tex: p.tex }, geos: [] });
     groups.get(key).geos.push(p.geo);
   }
   const out = [];
@@ -1408,7 +1434,7 @@ function buildClothMH(S, res) {
   const wearCol = g => { const pa = g.attributes.position.array, o = new Float32Array(pa.length); for (let q = 0; q < pa.length; q += 3) { const w = wearAt(pa[q], pa[q + 1], pa[q + 2], null); o[q] = w[0]; o[q + 1] = w[1]; o[q + 2] = w[2]; } return o; };
   const rigidB = (g, name, spec, bone) => { for (const kk of Object.keys(g.attributes)) if (kk !== 'position') g.deleteAttribute(kk); const n = g.attributes.position.count, sI = new Uint16Array(n * 4), sW = new Float32Array(n * 4); for (let i = 0; i < n; i++) { sI[i * 4] = bone; sW[i * 4] = 1; } g.setAttribute('skinIndex', new THREE.BufferAttribute(sI, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sW, 4)); g.computeVertexNormals(); g.setAttribute('color', new THREE.Float32BufferAttribute(wearCol(g), 3)); parts.push(Object.assign({ geo: finishTex(g, true), name }, spec)); };
   const OUT = -0.004, sstepF = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const waist = Y(0.575), armLen = side => J[side > 0 ? 8 : 12].distanceTo(J[side > 0 ? 6 : 10]);
+  const waist = Y(S.bottom === 'lowjeans' ? 0.535 : 0.575), armLen = side => J[side > 0 ? 8 : 12].distanceTo(J[side > 0 ? 6 : 10]);
   const J6x = Math.abs(J[6].x), J6y = J[6].y, J3y = J[3].y, J2z = J[2].z;
   /* neckline: scoop in front, higher at the back; returns meters above the cut */
   const neckF = (v, sc) => { const x = Math.abs(P[v * 3]), y = P[v * 3 + 1], z = P[v * 3 + 2], fr = z > J2z ? 1 : 0.35, u = Math.min(1, x / (0.085 * H)); return (J3y + 0.012 * H - sc * H * fr * (1 - u * u)) - y; };
@@ -1444,10 +1470,11 @@ function buildClothMH(S, res) {
       if (per.length > 6) addSkinned(tubeG(per, 0.0013 * H, true), name + 'Stitch', trimSpec(stitchCk)); }
   };
   /* ---- tops ---- */
-  const T = { jersey: { sl: 0.98, hem: 0.545, o: 0.013, neck: 0.16 }, workcoat: { sl: 0.98, hem: 0.51, o: 0.017, neck: 0.34 }, turnout: { sl: 0.995, hem: 0.43, o: 0.023, neck: 0.52 }, coverall: { sl: 0.98, hem: 0.54, o: 0.010, neck: 0.21 }, tee: { sl: 0.42, hem: 0.555, o: 0.0075 }, long: { sl: 0.98, hem: 0.555, o: 0.0075 }, tank: { sl: -1, hem: 0.555, o: 0.006 }, vest: { sl: -1, hem: 0.54, o: 0.01 }, coat: { sl: 0.98, hem: 0.43, o: 0.015 }, crop: { sl: 0.42, hem: 0.625, o: 0.0075 }, tunic: { sl: 0.42, hem: 0.46, o: 0.008 }, turtle: { sl: 0.98, hem: 0.555, o: 0.008, neck: 0.85 }, sweater: { sl: 0.98, hem: 0.545, o: 0.014, neck: 0.3 }, hoodie: { sl: 0.98, hem: 0.52, o: 0.014, neck: 0.5, hood: 1 }, croptank: { sl: -1, hem: 0.62, o: 0.006 } }[S.top];
+  const T = { tube: { sl: -1, hem: 0.60, o: 0.006 }, jersey: { sl: 0.98, hem: 0.545, o: 0.013, neck: 0.16 }, workcoat: { sl: 0.98, hem: 0.51, o: 0.017, neck: 0.34 }, turnout: { sl: 0.995, hem: 0.43, o: 0.023, neck: 0.52 }, coverall: { sl: 0.98, hem: 0.54, o: 0.010, neck: 0.21 }, tee: { sl: 0.42, hem: 0.555, o: 0.0075 }, long: { sl: 0.98, hem: 0.555, o: 0.0075 }, tank: { sl: -1, hem: 0.555, o: 0.006 }, vest: { sl: -1, hem: 0.54, o: 0.01 }, coat: { sl: 0.98, hem: 0.43, o: 0.015 }, crop: { sl: 0.42, hem: 0.625, o: 0.0075 }, tunic: { sl: 0.42, hem: 0.46, o: 0.008 }, turtle: { sl: 0.98, hem: 0.555, o: 0.008, neck: 0.85 }, sweater: { sl: 0.98, hem: 0.545, o: 0.014, neck: 0.3 }, hoodie: { sl: 0.98, hem: 0.52, o: 0.014, neck: 0.5, hood: 1 }, croptank: { sl: -1, hem: 0.62, o: 0.006 } }[S.top];
   if (T) {
     const hem = Y(T.hem);
     const topF = v => { const b = dom(v), x = Math.abs(P[v * 3]), y = P[v * 3 + 1], side = P[v * 3] > 0 ? 1 : -1;
+      if (S.top === 'tube') return torsoBone(b) ? Math.min(y - hem, J6y - 0.049 * H - y) : OUT;
       if (T.neck && b === 3) return J3y + (J[4].y - J3y) * T.neck - y;
       if (b === 3 || b === 4 || LEG.has(b) || HAND.has(b)) return OUT;
       if (T.sl < 0) { /* sleeveless: armhole follows the shoulder, with a scooped neck */
@@ -1464,24 +1491,96 @@ function buildClothMH(S, res) {
   }
   if (T && T.hood) { const g = new THREE.SphereGeometry(1, 24, 14); g.scale(0.05 * H, 0.04 * H, 0.026 * H); g.translate(0, J3y + 0.002 * H, J[3].z - 0.042 * H); rigidB(g, 'Hood', { kind: 'cloth', ck: 'topColor', pk: 'topPattern', ck2: 'topColor2', fk: 'topFabric', sh: 0.8, double: true }, 2); }
   /* ---- bottoms ---- */
-  const BL = { paintball: 0.995, cargo: 0.99, pants: 0.985, capri: 0.72, bermuda: 0.58, shorts: 0.47, hot: 0.2 }[S.bottom];
+  const BL = { lowjeans: 0.985, paintball: 0.995, cargo: 0.99, pants: 0.985, capri: 0.72, bermuda: 0.58, shorts: 0.47, hot: 0.2 }[S.bottom];
   if (BL) {
     const short = BL < 0.9, o = S.bottom === "paintball" ? 0.014 : S.bottom === "cargo" ? 0.010 : short ? 0.0075 : 0.0065, legLen = J[15].distanceTo(J[13]);
     shellF('Bottom', 'bottomColor', v => { const b = dom(v), y = P[v * 3 + 1];
       if (b === 15 || b === 18) return BL < 0.9 ? OUT : y - (J[b].y + 0.015 * H);
       if (LEG.has(b)) return (BL - legT(v)) * legLen;
-      return torsoBone(b) ? waist - y : OUT; }, o, { pk: 'bottomPattern', ck2: 'bottomColor2', fk: 'bottomFabric' });
+      return torsoBone(b) ? waist - y : OUT; }, o, { pk: 'bottomPattern', ck2: 'bottomColor2', fk: S.bottom === 'lowjeans' && S.bottomFabric === 'plain' ? undefined : 'bottomFabric', fab: 'denim' });
   }
   /* ---- belt ---- */
-  if (S.belt === 'belt' || S.kitPodBelt) shellF('Belt', 'beltColor', v => torsoBone(dom(v)) ? Math.min(P[v * 3 + 1] - Y(0.548), Y(0.585) - P[v * 3 + 1]) : OUT, 0.013, { fab: 'leather' });
+  if (S.belt === 'belt' || S.kitPodBelt || S.holster !== 'none') shellF('Belt', 'beltColor', v => torsoBone(dom(v)) ? Math.min(P[v * 3 + 1] - (waist - Y(0.027)), waist + Y(0.010) - P[v * 3 + 1]) : OUT, 0.013, { fab: 'leather' });
+  const layer = (id, field, offset, fabric = 'knit') => {
+    if (S[id] !== 'none') shellF(id, id + 'Color', field, offset, { fab: fabric });
+  };
+  layer('baseTop', v => {
+    const b = dom(v), y = P[v * 3 + 1], x = Math.abs(P[v * 3]);
+    if (!torsoBone(b)) return OUT;
+    const hem = S.baseTop === 'cami' ? Y(0.57) : J6y - Y(S.baseTop === 'sport' ? 0.135 : 0.105);
+    const straps = Y(S.baseTop === 'bralette' ? 0.009 : 0.018) - Math.abs(x - J6x * 0.55);
+    return Math.min(y - hem, Math.max(J6y - Y(0.063) - y, Math.min(straps, neckF(v, 0.027))));
+  }, 0.003);
+  layer('baseBottom', v => {
+    const b = dom(v), y = P[v * 3 + 1];
+    if (torsoBone(b)) return Y(0.553) - y;
+    if (b !== 13 && b !== 16) return OUT;
+    const length = { briefs: 0.10, boxers: 0.24, shorts: 0.38 }[S.baseBottom];
+    return (length - legT(v)) * J[13].distanceTo(J[15]);
+  }, 0.003);
+  for (const [suffix, sign] of [['L', 1], ['R', -1]]) {
+    const sleeve = 'sleeve' + suffix, sock = 'sock' + suffix;
+    layer(sleeve, v => {
+      if (P[v * 3] * sign <= 0 || !ARM.has(dom(v))) return OUT;
+      const t = armT(v);
+      return Math.min(t - (S[sleeve] === 'long' ? 0.12 : 0.55), 0.95 - t);
+    }, 0.005);
+    layer(sock, v => {
+      const b = dom(v);
+      if (P[v * 3] * sign <= 0 || !LEG.has(b)) return OUT;
+      const length = { ankle: 0.89, crew: 0.72, knee: 0.53 }[S[sock]];
+      return legT(v) - length;
+    }, 0.003);
+  }
+  layer('choker', v => dom(v) === 3 ? Y(S.choker === 'wide' ? 0.013 : 0.006) - Math.abs(P[v * 3 + 1] - J3y - Y(0.024)) : OUT, 0.006, 'leather');
+  for (const id of ['watch', 'wristband']) {
+    for (const [side, sign, joint] of [['left', 1, 8], ['right', -1, 12]]) {
+      if (S[id] !== side && S[id] !== 'both') continue;
+      layer(id, v => P[v * 3] * sign > 0 && ARM.has(dom(v)) ? 0.032 - Math.abs(armT(v) - (id === 'watch' ? 0.91 : 0.82)) : OUT, 0.013);
+      if (id !== 'watch') continue;
+      const face = new THREE.BoxGeometry(Y(0.021), Y(0.026), Y(0.007));
+      face.translate(J[joint].x - sign * Y(0.017), J[joint].y + Y(0.021), J[joint].z + Y(0.025));
+      rigidB(face, 'WatchFace', { kind: 'hard', c: '#182733' }, joint - 1);
+    }
+  }
+  for (const id of ['holster', 'utilityPouch']) {
+    if (S[id] === 'none') continue;
+    const sign = S[id] === 'left' ? 1 : -1, joint = sign > 0 ? 13 : 16;
+    const y = waist - Y(id === 'holster' ? 0.058 : 0.030), z = J[joint].z;
+    const edge = xSurf(sign, y, z, lowerSet) ?? Math.abs(J[joint].x) + Y(0.05);
+    const g = new THREE.BoxGeometry(Y(0.035), Y(id === 'holster' ? 0.097 : 0.059), Y(0.065));
+    g.rotateX(id === 'holster' ? -0.24 : 0);
+    g.translate(sign * (edge + Y(0.021)), y, z);
+    addSkinned(g, id, { ck: id + 'Color', fab: 'ripstop' });
+  }
+  if (S.suspenders !== 'none') {
+    const off = (T?.o || 0) * k + Y(0.013);
+    for (const sign of [-1, 1]) {
+      const strap = (u, v, stitch) => {
+        const front = v < 0.5, progress = Math.min(1, (front ? v : 1 - v) / 0.43);
+        const x = sign * J6x * (front || S.suspenders === 'straight' ? 0.50 + 0.17 * progress : -0.50 + 1.17 * progress) + (u - 0.5) * Y(0.022);
+        const y = waist + (J6y - waist) * Math.sin(progress * Math.PI / 2);
+        const z = zSurf(x, y, front, frontSet);
+        if (z === null) return null;
+        if (progress === 1) {
+          const near = zSurf(x, y, true, frontSet), far = zSurf(x, y, false, frontSet);
+          if (near === null || far === null) return null;
+          const across = (v - 0.43) / 0.14;
+          return [x, y + (off + Y(0.006)) * Math.sin(Math.PI * across) + stitch * Y(0.001), near + (far - near) * across];
+        }
+        return [x, y, z + (front ? 1 : -1) * (off * (1 - progress ** 12) + stitch * Y(0.001))];
+      };
+      patchOn(strap, 3, 28, 'suspenders', { ck: 'suspendersColor', fab: 'twill' }, 'trimColor', [0, 0, 1]);
+    }
+  }
   /* ---- shoes ---- */
   /* ---- clothing details: top zipper / pockets, bottom pockets / zippers / side stripes ---- */
-  if (T && S.topZip && S.topZip !== 'none') {
+  if (T && S.top !== 'tube' && S.topZip && S.topZip !== 'none') {
     const hemY = Y(T.hem), neckY = J3y - 0.012 * H, top = neckY, bot = S.topZip === 'half' ? neckY - 0.13 * H : hemY + 0.012 * H, pts = [], off = T.o * k + 0.004 * H;
     for (let y = top; y >= bot - 1e-6; y -= 0.016 * H) { const z = zSurf(0, y, true, frontSet, 0.014 * H); if (z !== null) pts.push([0, y, z + off]); }
     if (pts.length > 3) { addSkinned(tubeG(pts, 0.0032 * H, false), 'TopZip', trimSpec('zipColor')); const p = pts[0], tb = new THREE.BoxGeometry(0.012 * H, 0.02 * H, 0.004 * H); tb.translate(p[0], p[1] - 0.008 * H, p[2] + 0.004 * H); addSkinned(tb, 'TopZipPull', trimSpec('zipColor')); }
   }
-  if (T && S.topPocket && S.topPocket !== 'none') {
+  if (T && S.top !== 'tube' && S.topPocket && S.topPocket !== 'none') {
     const sp = { kind: 'cloth', ck: 'topColor', pk: 'topPattern', ck2: 'topColor2', fk: 'topFabric' }, off = T.o * k + 0.0025 * H;
     const mk = (cx, cy, w, h) => (u, v, st) => { const x = cx - w / 2 + w * u, y = cy - h / 2 + h * v, z = zSurf(x, y, true, frontSet, 0.014 * H); return z === null ? null : [x, y, z + off + st * 0.0012 * H]; };
     if (S.topPocket === 'chest') patchOn(mk(0.068 * H, Y(0.700), 0.05 * H, 0.056 * H), 8, 8, 'TopPocket', sp, 'trimColor', [0, 0, 1]);
@@ -1681,15 +1780,16 @@ function buildClothMH(S, res) {
       shellF('TurnoutReflectiveBand', 'stripeColor', v => torsoBone(dom(v)) ? 0.006 * H - Math.abs(P[v * 3 + 1] - y) : OUT, 0.025, { tex: false, kind: 'reflect' });
     }
   }
-  if (S.belt === 'belt' || S.kitPodBelt) {
-    const face = zSurf(0, Y(0.568), true, lowerSet) ?? J[0].z;
-    shape('BeltBuckle', 'zipColor', 0, new THREE.Vector3(0, Y(0.568), face + 0.017 * H), [0.034, 0.020, 0.012], true);
+  if (S.belt === 'belt' || S.kitPodBelt || S.holster !== 'none') {
+    const buckleY = waist - Y(0.007);
+    const face = zSurf(0, buckleY, true, lowerSet) ?? J[0].z;
+    shape('BeltBuckle', 'zipColor', 0, new THREE.Vector3(0, buckleY, face + 0.017 * H), [0.034, 0.020, 0.012], true);
   }
   if (S.kitPodBelt) {
     for (const x of [-0.064, 0, 0.064]) {
-      const back = zSurf(x * H, Y(0.563), false, lowerSet) ?? J[0].z;
+      const back = zSurf(x * H, waist - Y(0.012), false, lowerSet) ?? J[0].z;
       const pod = new THREE.CylinderGeometry(0.017 * H, 0.015 * H, 0.113 * H, 12);
-      pod.translate(x * H, Y(0.565), back - 0.039 * H);
+      pod.translate(x * H, waist - Y(0.010), back - 0.039 * H);
       rigidB(pod, 'PaintPod', { ck: 'kitPadColor', tex: false, fab: 'none', kind: 'hard' }, 0);
     }
   }
@@ -1817,6 +1917,7 @@ function buildClothMH(S, res) {
     ln.forEach((g, i) => { g.deleteAttribute('uv'); });
     rigid(merge(ln), S.glasses === 'sun' ? 'SunLens' : 'Lens', S.glasses === 'sun' ? { kind: 'lens', c: '#101018', op: 0.92, double: true } : { kind: 'lens', c: '#9fdcff', double: true });
   }
+  addGarmentGraphics(parts, S);
   return parts;
 }
 /* ================= baked cloth textures: patterns, fabric weave normal maps, patches =================
@@ -1854,6 +1955,10 @@ function patBody(pat) {
   if (pat === 'digital') return camo('(floor(vUv * 64.0) / 64.0)');
   if (pat === 'tiger') return 'float w = vnp(vUv * 3.0, 3.0) * 1.6; float s = sin(6.2831853 * (5.0 * vUv.x + 3.0 * vUv.y) + w * 3.0); col = uP0; if (s > 0.45) col = uP1; if (s > 0.8) col = uP2; if (s < -0.7 && vnp(vUv * 12.0, 12.0) > 0.35) col = uP3;';
   if (pat === 'flecktarn') return 'float n = vnp(vUv * 28.0, 28.0), n2 = vnp(vUv * 18.0 + 5.0, 18.0); col = uP0; if (n > 0.6) col = uP1; if (n2 > 0.64) col = uP2; if (n > 0.78) col = uP3;';
+  if (pat === 'animalTiger' || pat === 'zebra') return `vec2 p = vUv * 6.2831853; float wave = sin(p.x * 4.0 + sin(p.y * 2.0 + cos(p.x)) * 1.7); float taper = sin(p.y * 3.0 + sin(p.x * 2.0)); col = mix(uC1, uC2, smoothstep(0.45, 0.57, wave + taper * ${pat === 'zebra' ? '0.37' : '0.67'}));`;
+  if (pat === 'cowhide') return 'col = mix(uC1, uC2, smoothstep(0.51, 0.55, fbm(vUv, 5.0)));';
+  if (pat === 'snakeskin') return 'vec2 p = vUv * vec2(20.0, 28.0); p.x += mod(floor(p.y), 2.0) * 0.5; vec2 d = abs(fract(p) - 0.5); float scaleEdge = d.x + d.y * 0.87; col = mix(uC1, uC2, max(smoothstep(0.43, 0.52, scaleEdge), 0.48 * fbm(vUv, 6.0)));';
+  if (pat === 'leopard' || pat === 'cheetah') return `vec2 p = vUv * 12.0; vec2 cell = floor(p); vec2 jitter = vec2(hh(cell), hh(cell + 17.0)) * 0.32; vec2 q = fract(p) - 0.34 - jitter; float d = length(q * vec2(1.0, 1.25)); float edge = 0.19 + hh(cell + 5.0) * 0.10; float spot = 1.0 - smoothstep(edge - 0.025, edge, d); ${pat === 'leopard' ? 'spot *= 1.0 - 0.70 * (1.0 - smoothstep(0.09, 0.13, d + sin(q.x * 52.0) * 0.02));' : ''} col = mix(uC1, uC2, spot);`;
   if (PAT_PAL[pat]) return camo('vUv');
   if (pat === 'stripes') return 'col = mix(uC1, uC2, step(0.5, fract(vUv.y * 12.0)));';
   if (pat === 'plaid') return 'float a = step(0.7, fract(vUv.y * 8.0)), b = step(0.7, fract(vUv.x * 8.0)); col = mix(uC1, uC2, max(a, b) * 0.9); col = mix(col, col * 0.55, a * b);';
@@ -1892,9 +1997,126 @@ function customTex(slot) {
   t = new THREE.CanvasTexture(sq); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; texCache.set(key, t); return t;
 }
 const GFX_LIST = [['none', 'None'], ['star', 'Star'], ['skull', 'Skull'], ['flame', 'Flame'], ['bolt', 'Lightning bolt'], ['wings', 'Wings'], ['crest', 'Crest'], ['heart', 'Heart'], ['target', 'Target'], ['cross', 'Maltese cross'], ['paw', 'Paw print'], ['chevrons', 'Chevrons'], ['sun', 'Sun burst'], ['badge', 'Round badge'], ['racing', 'Racing stripes'], ['text', 'Big text'], ['number', 'Jersey number'], ['custom', 'Custom image (upload)']];
+const GEOMETRIC_GRAPHICS = [
+  ['triangle', 'Triangle', 3], ['square', 'Square', 4], ['diamond', 'Diamond', 4, 0],
+  ['pentagon', 'Pentagon', 5], ['hexagon', 'Hexagon', 6], ['octagon', 'Octagon', 8],
+  ['circle', 'Circle', 64], ['ring', 'Ring', 64, 0.58], ['burst', 'Burst', 24, 0.74],
+  ['spark', 'Four-point spark', 8, 0.33], ['compass', 'Compass rose', 16, 0.34],
+  ['crown', 'Crown', 10, 0.76], ['flower', 'Flower', 16, 0.76],
+  ['gear', 'Gear', 32, 0.78], ['snowflake', 'Snowflake', 12, 0.28],
+  ['kite', 'Kite', 4, 0, 0.58], ['arrow', 'Arrowhead', 3, 0, 0.55],
+  ['capsule', 'Capsule', 64, 0, 0.48], ['eye', 'Eye emblem', 32, 0, 0.55],
+  ['moon', 'Moon badge', 64, 0, 0.86], ['pin', 'Map pin', 5, 0, 0.64],
+  ['shield', 'Shield', 5, 0, 0.83], ['gem', 'Gem', 6, 0, 0.73],
+  ['signal', 'Signal badge', 8, 0.40, 0.60],
+];
+const GARMENT_DESIGNS = [...GFX_LIST.filter(([id]) => id !== 'custom'), ...GEOMETRIC_GRAPHICS.map(([id, label]) => [id, label])];
+const GRAPHIC_DEFAULTS = { design: 'none', text: '', color: '#f1bf54', outline: '#1b2029', size: 0.48, width: 1, height: 1, x: 0, y: 0, rotation: 0 };
+
+function garmentGraphic(S, id, side) {
+  const x = ['Bottom', 'Shoes', 'Gloves', 'Pads', 'suspenders', 'wristband'].includes(id) ? 0.24 : 0;
+  return { ...GRAPHIC_DEFAULTS, x, ...S.garmentDecals?.[id]?.[side] };
+}
+
+function addGarmentGraphics(parts, S) {
+  if (!S.garmentDecals) return;
+  const decals = [];
+  for (const [id, , match] of GARMENT_GRAPHICS) {
+    const layers = parts.filter(p => match.test(p.name) && p.geo.attributes.skinWeight);
+    if (!layers.length) continue;
+    for (const side of ['front', 'back']) {
+      const design = garmentGraphic(S, id, side);
+      if (design.design === 'none' || !GARMENT_DESIGNS.some(([key]) => key === design.design)) continue;
+      const facing = side === 'front' ? 1 : -1;
+      const bounds = new THREE.Box3();
+      for (const part of layers) {
+        part.geo.computeBoundingBox();
+        bounds.union(part.geo.boundingBox);
+      }
+      const center = bounds.getCenter(new THREE.Vector3());
+      const span = bounds.getSize(new THREE.Vector3());
+      if (span.x < 0.001 || span.y < 0.001) continue;
+      const size = Math.min(span.x, span.y) * clamp(design.size, 0.1, 1.5);
+      const width = size * clamp(design.width, 0.25, 3);
+      const height = size * clamp(design.height, 0.25, 3);
+      const cx = center.x + facing * span.x * clamp(design.x, -0.5, 0.5);
+      const cy = center.y + span.y * clamp(design.y, -0.5, 0.5);
+      const angle = -design.rotation * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+      const position = [], normal = [], uv = [], skinIndex = [], skinWeight = [];
+      for (const { geo } of layers) {
+        const { position: p, normal: n, skinIndex: si, skinWeight: sw } = geo.attributes;
+        if (!n || !geo.index) continue;
+        const indices = geo.index.array;
+        for (let i = 0; i < indices.length; i += 3) {
+          const triangle = [indices[i], indices[i + 1], indices[i + 2]];
+          if (facing * triangle.reduce((total, j) => total + n.getZ(j), 0) < 0.42) continue;
+          const coordinates = triangle.map(j => {
+            const x = facing * (p.getX(j) - cx), y = p.getY(j) - cy;
+            return [0.5 + (cos * x - sin * y) / width, 0.5 + (sin * x + cos * y) / height];
+          });
+          if ([0, 1].some(axis => coordinates.every(q => q[axis] < 0) || coordinates.every(q => q[axis] > 1))) continue;
+          triangle.forEach((j, vertex) => {
+            const nx = n.getX(j), ny = n.getY(j), nz = n.getZ(j);
+            position.push(p.getX(j) + nx * 0.0006, p.getY(j) + ny * 0.0006, p.getZ(j) + nz * 0.0006);
+            normal.push(nx, ny, nz);
+            uv.push(...coordinates[vertex]);
+            skinIndex.push(si.getX(j), si.getY(j), si.getZ(j), si.getW(j));
+            skinWeight.push(sw.getX(j), sw.getY(j), sw.getZ(j), sw.getW(j));
+          });
+        }
+      }
+      if (!position.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+      geo.setIndex(Array.from({ length: position.length / 3 }, (_, i) => i));
+      decals.push({ geo, name: id + '_' + side + '_graphic', kind: 'cloth', tex: false, garmentGraphic: [id, side] });
+    }
+  }
+  parts.push(...decals);
+}
+
+function garmentGraphicMaterial(spec) {
+  const design = garmentGraphic(state, ...spec.garmentGraphic);
+  const key = ['garment', design.design, design.text, design.color, design.outline].join('|');
+  if (matCache.has(key)) return matCache.get(key);
+  let texture = texCache.get(key);
+  if (!texture) {
+    const source = gfxCanvasFor(state, design.design, design.text, design.color, design.outline);
+    const canvas = document.createElement('canvas');
+    canvas.width = source.width + 8;
+    canvas.height = source.height + 8;
+    canvas.getContext('2d').drawImage(source, 4, 4);
+    texture = new THREE.CanvasTexture(canvas);
+    texture.encoding = THREE.sRGBEncoding;
+    texCache.set(key, texture);
+  }
+  const material = new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5, roughness: 0.84, skinning: true, side: THREE.DoubleSide });
+  matCache.set(key, material);
+  return material;
+}
+
 function drawGfx(x, name, c1, c2, txt) {
   const poly = (pts, f, s, lw) => { x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); if (f) { x.fillStyle = f; x.fill(); } if (s) { x.strokeStyle = s; x.lineWidth = lw || 8; x.lineJoin = 'round'; x.stroke(); } };
   const circ = (cx, cy, r, f, s, lw) => { x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); if (f) { x.fillStyle = f; x.fill(); } if (s) { x.strokeStyle = s; x.lineWidth = lw || 8; x.stroke(); } };
+  const shape = GEOMETRIC_GRAPHICS.find(([id]) => id === name);
+  if (shape) {
+    const [, , count, inset, ratio = 1] = shape;
+    const points = Array.from({ length: count }, (_, i) => {
+      const angle = -Math.PI / 2 + (name === 'square' ? Math.PI / 4 : 0) + i * 2 * Math.PI / count;
+      const radius = i % 2 && inset && name !== 'ring' ? 108 * inset : 108;
+      return [128 + Math.cos(angle) * radius, 128 + Math.sin(angle) * radius * ratio];
+    });
+    poly(points, c1, c2, 11);
+    if (name === 'ring') { x.save(); x.globalCompositeOperation = 'destination-out'; circ(128, 128, 70, '#000'); x.restore(); }
+    if (name === 'eye') circ(128, 128, 37, c2);
+    if (name === 'moon') { x.save(); x.globalCompositeOperation = 'destination-out'; circ(172, 102, 82, '#000'); x.restore(); }
+    if (name === 'pin') circ(128, 110, 30, c2);
+    return;
+  }
   if (name === 'star') { const p = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 54 : 120; p.push([128 + r * Math.cos(a), 132 + r * Math.sin(a)]); } poly(p, c1, c2, 10); }
   else if (name === 'skull') { circ(128, 108, 82, c1, c2, 8); x.fillStyle = c1; x.fillRect(86, 150, 84, 70); x.strokeStyle = c2; x.lineWidth = 8; x.strokeRect(86, 150, 84, 70); circ(98, 108, 22, c2); circ(158, 108, 22, c2); poly([[128, 128], [116, 150], [140, 150]], c2); x.strokeStyle = c2; x.lineWidth = 6; for (const dx of [102, 118, 138, 154]) { x.beginPath(); x.moveTo(dx, 176); x.lineTo(dx, 220); x.stroke(); } }
   else if (name === 'flame') { x.fillStyle = c1; x.beginPath(); x.moveTo(128, 12); x.bezierCurveTo(200, 80, 236, 140, 196, 210); x.bezierCurveTo(176, 244, 80, 244, 60, 210); x.bezierCurveTo(24, 150, 74, 110, 96, 60); x.bezierCurveTo(108, 90, 112, 100, 128, 12); x.fill(); x.strokeStyle = c2; x.lineWidth = 8; x.stroke(); x.fillStyle = c2; x.beginPath(); x.moveTo(130, 100); x.bezierCurveTo(176, 150, 180, 190, 150, 214); x.bezierCurveTo(120, 230, 84, 210, 92, 180); x.bezierCurveTo(100, 150, 120, 140, 130, 100); x.fill(); }
@@ -2280,6 +2502,7 @@ function getMat(spec) {
   if (isSkin && state.skinKind === 'metal') kind = 'metal';
   if (spec.vc) c = '#ffffff';
   if (spec.sh) { const sc = new THREE.Color(c).multiplyScalar(spec.sh); c = '#' + sc.getHexString(); }
+  if (spec.garmentGraphic) return garmentGraphicMaterial(spec);
   if (kind === 'cloth' && spec.decal) {
     const slot = spec.decal === 'gfx' ? 'gfx' : 'patch', pcv = patchCanvas(state, slot), dk = ['decal', slot, pcv && (pcv._id = pcv._id || Math.random())].join('|'); let dm = matCache.get(dk); if (dm) return dm;
     dm = new THREE.MeshStandardMaterial({ map: patchTex(state, slot), transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, metalness: 0, skinning: true, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -3230,6 +3453,11 @@ let wardrobePreview = null;
 
 function applyWardrobeLook(look) {
   if (wardrobeScope === 'all') {
+    for (const [id] of WARDROBE_ITEMS) {
+      state[id] = DEFAULTS[id];
+      state[id + 'Color'] = DEFAULTS[id + 'Color'];
+    }
+    state.garmentDecals = {};
     Object.assign(state, OUTFITS.None, {
       kitPadKnees: false, kitPadElbows: false, kitPodBelt: false, kitChest: false
     }, look);
@@ -3303,6 +3531,43 @@ function wardrobeChecks() {
   return hints.length ? hints.join(' ') : 'Preview the outfit in motion and at match distance.';
 }
 
+let graphicGarment = 'Top', graphicSide = 'front';
+function garmentGraphicControls(body) {
+  add(body, H_('Front and back clothing graphics'));
+  const view = { garment: graphicGarment, side: graphicSide };
+  add(body, S_('garment', 'Clothing piece', GARMENT_GRAPHICS.map(([id, label]) => [id, label])), view, null, () => {
+    graphicGarment = view.garment;
+    renderTab();
+  });
+  add(body, S_('side', 'Side', [['front', 'Front'], ['back', 'Back']]), view, null, () => {
+    graphicSide = view.side;
+    renderTab();
+  });
+  state.garmentDecals ||= {};
+  const sides = state.garmentDecals[graphicGarment] ||= {};
+  const graphic = sides[graphicSide] = garmentGraphic(state, graphicGarment, graphicSide);
+  add(body, S_('design', 'Logo or shape', GARMENT_DESIGNS), graphic, null, () => { done(); renderTab(); });
+  if (graphic.design === 'none') return;
+  for (const [key, label] of [['color', 'Graphic color'], ['outline', 'Outline / accent color']])
+    add(body, C_(key, label, PAL.cloth), graphic);
+  add(body, R_('size', 'Size', 0.1, 1.5, 0.01, pct), graphic);
+  add(body, R_('width', 'Horizontal stretch', 0.25, 3, 0.05, pct), graphic);
+  add(body, R_('height', 'Vertical stretch', 0.25, 3, 0.05, pct), graphic);
+  add(body, R_('x', 'Horizontal placement', -0.5, 0.5, 0.01, pct), graphic);
+  add(body, R_('y', 'Vertical placement', -0.5, 0.5, 0.01, pct), graphic);
+  add(body, R_('rotation', 'Rotation', -180, 180, 1, angle => angle + '°'), graphic);
+  if (['number', 'text', 'badge'].includes(graphic.design)) {
+    const text = mkEl('input', 'txt');
+    text.type = 'text';
+    text.maxLength = graphic.design === 'number' ? 3 : 10;
+    text.placeholder = 'Text or number';
+    text.setAttribute('aria-label', 'Graphic text or number');
+    text.value = graphic.text;
+    text.oninput = () => { graphic.text = text.value; refreshMaterials(); save(); };
+    body.appendChild(text);
+  }
+}
+
 function tabClothes(body) {
   add(body, H_('Match preview'));
   chips(body, [['close', 'Close-up'], ['match', 'Across the arena']], value => setWardrobeView(value === 'match'));
@@ -3355,8 +3620,8 @@ function tabClothes(body) {
   chips(body, [['clean','Clean'],['worn','Field Worn']], value => wearKit(value === 'worn'));
   body.appendChild(mkEl('div', 'note', 'Clothing is cut from the current body and bound to the same skeleton, so it fits every body type and bends with every pose and animation. Patterns, fabric weave and patches are baked into real image textures, so they export in the GLB. Uploaded images stay in this browser session only.'));
   add(body, H_('Top'));
-  add(body, S_('top', 'Style', [['none', 'None'], ['tee', 'T-shirt'], ['long', 'Long sleeve'], ['tank', 'Tank top'], ['vest', 'Vest'], ['coat', 'Long jacket'], ['jersey', 'Padded paintball jersey'], ['workcoat', 'Canvas work jacket'], ['turnout', 'Reflective turnout coat'], ['coverall', 'Shop coveralls top'], ['crop', 'Crop top'], ['croptank', 'Crop tank'], ['tunic', 'Long tee / tunic'], ['sweater', 'Sweater'], ['turtle', 'Turtleneck'], ['hoodie', 'Hoodie']]));
-  add(body, C_('topColor', 'Color', PAL.cloth), state, null, null); add(body, S_('topPattern', 'Pattern', [['solid', 'Solid'], ['woodland', 'Woodland camo'], ['multicam', 'Multi-terrain camo'], ['desert', 'Desert camo'], ['urban', 'Urban camo'], ['snow', 'Snow camo'], ['digital', 'Digital camo'], ['tiger', 'Tiger stripe camo'], ['flecktarn', 'Fleck camo'], ['stripes', 'Stripes'], ['plaid', 'Plaid'], ['checker', 'Checkerboard'], ['polka', 'Polka dots'], ['hazard', 'Hazard bands'], ['custom', 'Custom image (upload)']])); add(body, C_('topColor2', 'Pattern color', PAL.cloth), state, null, null); upBtn(body, 'topPattern'); add(body, S_('topFabric', 'Fabric', [['none', 'Smooth'], ['plain', 'Cotton (plain weave)'], ['twill', 'Twill'], ['denim', 'Denim'], ['ripstop', 'Ripstop nylon'], ['knit', 'Knit / jersey'], ['leather', 'Leather']]));
+  add(body, S_('top', 'Style', [['none', 'None'], ['tee', 'T-shirt'], ['long', 'Long sleeve'], ['tank', 'Tank top'], ['vest', 'Vest'], ['coat', 'Long jacket'], ['jersey', 'Padded paintball jersey'], ['workcoat', 'Canvas work jacket'], ['turnout', 'Reflective turnout coat'], ['coverall', 'Shop coveralls top'], ['tube', 'Tube top'], ['crop', 'Crop top'], ['croptank', 'Crop tank'], ['tunic', 'Long tee / tunic'], ['sweater', 'Sweater'], ['turtle', 'Turtleneck'], ['hoodie', 'Hoodie']]));
+  add(body, C_('topColor', 'Color', PAL.cloth), state, null, null); add(body, S_('topPattern', 'Pattern', [['solid', 'Solid'], ['woodland', 'Woodland camo'], ['multicam', 'Multi-terrain camo'], ['desert', 'Desert camo'], ['urban', 'Urban camo'], ['snow', 'Snow camo'], ['digital', 'Digital camo'], ['tiger', 'Tiger stripe camo'], ['flecktarn', 'Fleck camo'], ['stripes', 'Stripes'], ['plaid', 'Plaid'], ['checker', 'Checkerboard'], ['polka', 'Polka dots'], ['hazard', 'Hazard bands'], ...ANIMAL_PATTERNS, ['custom', 'Custom image (upload)']])); add(body, C_('topColor2', 'Pattern color', PAL.cloth), state, null, null); upBtn(body, 'topPattern'); add(body, S_('topFabric', 'Fabric', [['none', 'Smooth'], ['plain', 'Cotton (plain weave)'], ['twill', 'Twill'], ['denim', 'Denim'], ['ripstop', 'Ripstop nylon'], ['knit', 'Knit / jersey'], ['leather', 'Leather']]));
   add(body, S_('topSplit', 'Color blocking', [['none', 'None (one color)'], ['raglan', 'Raglan sleeves'], ['yoke', 'Shoulder yoke'], ['hoop', 'Chest band'], ['band', 'Hem band']])); add(body, C_('topColorB', 'Second color', PAL.cloth), state, null, null);
   add(body, S_('topZip', 'Front zipper', [['none', 'None'], ['half', 'Half zip'], ['zip', 'Full zip']])); add(body, S_('topPocket', 'Top pockets', [['none', 'None'], ['chest', 'Chest pocket'], ['kangaroo', 'Kangaroo pocket']])); add(body, C_('zipColor', 'Zipper / hardware color', PAL.cloth), state, null, null);
   add(body, H_('Decals · Graphic and jersey number'));
@@ -3365,8 +3630,8 @@ function tabClothes(body) {
   const gt = mkEl('input', 'txt'); gt.type = 'text'; gt.maxLength = 10; gt.placeholder = 'Text or number'; gt.value = state.gfxText || ''; gt.oninput = () => { state.gfxText = gt.value; queueRebuild(false); save(); }; body.appendChild(gt);
   upBtn(body, 'gfx');
   add(body, H_('Bottom'));
-  add(body, S_('bottom', 'Style', [['none', 'None'], ['pants', 'Pants'], ['paintball', 'Paintball pants'], ['cargo', 'Reinforced cargo pants'], ['capri', 'Capri'], ['bermuda', 'Knee-length shorts'], ['shorts', 'Shorts'], ['hot', 'Short shorts']]));
-  add(body, C_('bottomColor', 'Color', PAL.cloth), state, null, null); add(body, S_('bottomPattern', 'Pattern', [['solid', 'Solid'], ['woodland', 'Woodland camo'], ['multicam', 'Multi-terrain camo'], ['desert', 'Desert camo'], ['urban', 'Urban camo'], ['snow', 'Snow camo'], ['digital', 'Digital camo'], ['tiger', 'Tiger stripe camo'], ['flecktarn', 'Fleck camo'], ['stripes', 'Stripes'], ['plaid', 'Plaid'], ['checker', 'Checkerboard'], ['polka', 'Polka dots'], ['hazard', 'Hazard bands'], ['custom', 'Custom image (upload)']])); add(body, C_('bottomColor2', 'Pattern color', PAL.cloth), state, null, null); upBtn(body, 'bottomPattern'); add(body, S_('bottomFabric', 'Fabric', [['none', 'Smooth'], ['plain', 'Cotton (plain weave)'], ['twill', 'Twill'], ['denim', 'Denim'], ['ripstop', 'Ripstop nylon'], ['knit', 'Knit / jersey'], ['leather', 'Leather']]));
+  add(body, S_('bottom', 'Style', [['none', 'None'], ['pants', 'Pants'], ['lowjeans', 'Low-rise jeans'], ['paintball', 'Paintball pants'], ['cargo', 'Reinforced cargo pants'], ['capri', 'Capri'], ['bermuda', 'Knee-length shorts'], ['shorts', 'Shorts'], ['hot', 'Short shorts']]));
+  add(body, C_('bottomColor', 'Color', PAL.cloth), state, null, null); add(body, S_('bottomPattern', 'Pattern', [['solid', 'Solid'], ['woodland', 'Woodland camo'], ['multicam', 'Multi-terrain camo'], ['desert', 'Desert camo'], ['urban', 'Urban camo'], ['snow', 'Snow camo'], ['digital', 'Digital camo'], ['tiger', 'Tiger stripe camo'], ['flecktarn', 'Fleck camo'], ['stripes', 'Stripes'], ['plaid', 'Plaid'], ['checker', 'Checkerboard'], ['polka', 'Polka dots'], ['hazard', 'Hazard bands'], ...ANIMAL_PATTERNS, ['custom', 'Custom image (upload)']])); add(body, C_('bottomColor2', 'Pattern color', PAL.cloth), state, null, null); upBtn(body, 'bottomPattern'); add(body, S_('bottomFabric', 'Fabric', [['none', 'Smooth'], ['plain', 'Cotton (plain weave)'], ['twill', 'Twill'], ['denim', 'Denim'], ['ripstop', 'Ripstop nylon'], ['knit', 'Knit / jersey'], ['leather', 'Leather']]));
   add(body, S_('bottomPockets', 'Pockets', [['none', 'None'], ['slash', 'Side slash pockets'], ['back', 'Back pockets'], ['slashback', 'Side + back pockets'], ['cargo', 'Cargo thigh pockets'], ['cargoback', 'Cargo + back pockets']]));
   add(body, S_('bottomZip', 'Zippers', [['none', 'None'], ['fly', 'Fly zipper'], ['ankle', 'Ankle zippers'], ['both', 'Fly + ankle']]));
   add(body, S_('bottomStripe', 'Side stripe', [['none', 'None'], ['thin', 'Thin stripe'], ['wide', 'Wide stripe'], ['double', 'Double stripe']])); add(body, C_('stripeColor', 'Stripe color', PAL.cloth), state, null, null); add(body, C_('trimColor', 'Stitching / trim color', PAL.cloth), state, null, null);
@@ -3375,6 +3640,12 @@ function tabClothes(body) {
   add(body, S_('shoes', 'Shoes', [['none', 'Barefoot'], ['sneakers', 'Sneakers'], ['hightop', 'High-tops'], ['boots', 'Boots'], ['kneeboot', 'Knee-high boots'], ['sandals', 'Sandals']])); add(body, C_('shoeColor', 'Upper / boot color', PAL.cloth), state, null, null); add(body, C_('soleColor', 'Sole color', PAL.cloth), state, null, null); add(body, C_('laceColor', 'Laces / straps color', PAL.cloth), state, null, null);
   add(body, S_('gloves', 'Gloves', [['none', 'None'], ['gloves', 'Gloves'], ['fingerless', 'Fingerless gloves'], ['long', 'Long gloves']])); add(body, C_('gloveColor', 'Glove color', PAL.cloth), state, null, null);
   add(body, R_('clothWear', 'Wear (edges, joints, scuffs)', 0, 1, 0.01, pct)); add(body, R_('clothDirt', 'Dirt and mud', 0, 1, 0.01, pct)); add(body, R_('clothAge', 'Aging and stains', 0, 1, 0.01, pct));
+  add(body, H_('Layers and accessories'));
+  for (const [id, label, choices] of WARDROBE_ITEMS) {
+    add(body, S_(id, label, [['none', 'None'], ...choices]), state, null, () => { done(); renderTab(); });
+    if (state[id] !== 'none') add(body, C_(id + 'Color', label + ' color', PAL.cloth));
+  }
+  garmentGraphicControls(body);
   add(body, H_('Decals · Patch and name tape'));
   add(body, S_('patchSrc', 'Patch', [['none', 'None'], ['nametape', 'Name tape'], ['embroidered','Embroidered FDEC'], ['reflective','Reflective name tape'], ['shield', 'Shield emblem'], ['custom', 'Custom image (upload)']]));
   add(body, S_('patchPos', 'Position', [['chestL', 'Left chest'], ['chestR', 'Right chest'], ['chestC', 'Center chest'], ['sleeveL','Left sleeve'], ['sleeveR','Right sleeve'], ['back', 'Back']]));
@@ -3389,7 +3660,7 @@ function tabClothes(body) {
   add(body, C_('kitPadColor','Pads and pod color',PAL.cloth), state, null, null);
   add(body, H_('Tactical body armor'));
   add(body, S_('armor', 'Armor', [['none', 'None'], ['carrier', 'Kevlar-style vest'], ['pouches', 'Kevlar-style vest with pouches'], ['heavy', 'Heavy (pads, collar, pouches)']]));
-  add(body, C_('armorColor', 'Armor color', PAL.cloth), state, null, null); add(body, S_('armorPattern', 'Armor pattern', [['solid', 'Solid'], ['woodland', 'Woodland camo'], ['multicam', 'Multi-terrain camo'], ['desert', 'Desert camo'], ['urban', 'Urban camo'], ['snow', 'Snow camo'], ['digital', 'Digital camo'], ['tiger', 'Tiger stripe camo'], ['flecktarn', 'Fleck camo'], ['stripes', 'Stripes'], ['plaid', 'Plaid'], ['checker', 'Checkerboard'], ['polka', 'Polka dots'], ['hazard', 'Hazard bands'], ['custom', 'Custom image (upload)']])); add(body, C_('armorColor2', 'Pattern color', PAL.cloth), state, null, null); upBtn(body, 'armorPattern'); add(body, S_('armorFabric', 'Fabric', [['none', 'Smooth'], ['plain', 'Cotton (plain weave)'], ['twill', 'Twill'], ['denim', 'Denim'], ['ripstop', 'Ripstop nylon'], ['knit', 'Knit / jersey'], ['leather', 'Leather']]));
+  add(body, C_('armorColor', 'Armor color', PAL.cloth), state, null, null); add(body, S_('armorPattern', 'Armor pattern', [['solid', 'Solid'], ['woodland', 'Woodland camo'], ['multicam', 'Multi-terrain camo'], ['desert', 'Desert camo'], ['urban', 'Urban camo'], ['snow', 'Snow camo'], ['digital', 'Digital camo'], ['tiger', 'Tiger stripe camo'], ['flecktarn', 'Fleck camo'], ['stripes', 'Stripes'], ['plaid', 'Plaid'], ['checker', 'Checkerboard'], ['polka', 'Polka dots'], ['hazard', 'Hazard bands'], ...ANIMAL_PATTERNS, ['custom', 'Custom image (upload)']])); add(body, C_('armorColor2', 'Pattern color', PAL.cloth), state, null, null); upBtn(body, 'armorPattern'); add(body, S_('armorFabric', 'Fabric', [['none', 'Smooth'], ['plain', 'Cotton (plain weave)'], ['twill', 'Twill'], ['denim', 'Denim'], ['ripstop', 'Ripstop nylon'], ['knit', 'Knit / jersey'], ['leather', 'Leather']]));
   add(body, H_('Hats and eyewear'));
   add(body, S_('headgear', 'Headgear', [['none', 'None'], ['fire', 'Fire helmet'], ['hardhat', 'Hard hat'], ['army', 'Army helmet'], ['police', 'Police cap'], ['cap', 'Baseball cap'], ['beanie', 'Beanie'], ['cowboy', 'Cowboy hat'], ['tophat', 'Top hat'], ['ninja', 'Ninja hood'], ['bunny', 'Bunny ears'], ['bucket', 'Bucket hat'], ['beret', 'Beret'], ['headband', 'Headband'], ['bandana', 'Bandana'], ['visor', 'Visor'], ['headphones', 'Headphones']]));
   add(body, C_('headColor', 'Hat color', PAL.cloth), state, null, null);
