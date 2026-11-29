@@ -100,6 +100,8 @@ func import_glb(bytes: PackedByteArray, persist: bool = true) -> String:
 			model.free()
 			return "The GLB is missing the %s animation." % ACTIONS[action]
 		animation_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR if action in LOOPS else Animation.LOOP_NONE
+	if profile.get("hairVertexColors", false) == true:
+		enable_hair_vertex_colors(model)
 	var bundle := PackedScene.new()
 	var pack_error := bundle.pack(model)
 	model.free()
@@ -114,6 +116,22 @@ func import_glb(bytes: PackedByteArray, persist: bool = true) -> String:
 	personality = profile_index
 	height = model_height
 	return ""
+
+static func enable_hair_vertex_colors(model: Node) -> void:
+	# The runtime glTF importer retains COLOR_0 but does not enable it on these materials.
+	for child in model.find_children("Hair*", "MeshInstance3D", true, false):
+		var mesh := child as MeshInstance3D
+		if mesh.mesh == null:
+			continue
+		for surface in mesh.mesh.get_surface_count():
+			var colors = mesh.mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
+			var source := mesh.get_active_material(surface) as BaseMaterial3D
+			if source == null or colors == null or colors.is_empty():
+				continue
+			var material := source.duplicate() as BaseMaterial3D
+			material.vertex_color_use_as_albedo = true
+			material.vertex_color_is_srgb = false
+			mesh.set_surface_override_material(surface, material)
 
 func save_glb(bytes: PackedByteArray) -> String:
 	var temp := FILE + ".tmp"

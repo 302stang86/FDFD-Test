@@ -937,10 +937,14 @@ function applyPoseToBones(bones, J, pose, root, S) {
 }
 function mergeParts(parts) {
   const groups = new Map();
-  for (const p of parts) {
-    const key = [p.kind, p.ck || p.c, !!p.double, !!p.vc, p.pk || '', p.ck2 || '', p.sh || '', p.fk || '', p.fab || '', p.decal ? 'd' + p.decal : '', p.garmentGraphic?.join('/'), p.tex === false ? 'n' : ''].join('|');
-    if (!groups.has(key)) groups.set(key, { key, spec: { name: p.name, kind: p.kind, ck: p.ck, c: p.c, double: p.double, vc: p.vc, op: p.op, pk: p.pk, ck2: p.ck2, sh: p.sh, fk: p.fk, fab: p.fab, decal: p.decal, garmentGraphic: p.garmentGraphic, tex: p.tex }, geos: [] });
-    groups.get(key).geos.push(p.geo);
+  for (const { geo, ...spec } of parts) {
+    const key = [
+      spec.kind, spec.ck || spec.c, !!spec.double, !!spec.vc, spec.pk, spec.ck2,
+      spec.sh, spec.fk, spec.fab, spec.decal, spec.garmentGraphic?.join('/'),
+      spec.tex === false, !!spec.cap, !!spec.locks, spec.fur, spec.op
+    ].join('|');
+    if (!groups.has(key)) groups.set(key, { key, spec, geos: [] });
+    groups.get(key).geos.push(geo);
   }
   const out = [];
   groups.forEach(g => {
@@ -1184,13 +1188,23 @@ function buildHairMH(S, res) {
   }
   const rnd = mhRng((S.hairSeed || 3) * 977);
   const rgb = c => new THREE.Color(c);
-  const base3 = rgb(state.hairColor), blend = state.hairBlend === 'on', rootC = rgb(state.hairRoot || '#1f1209'), tipC = rgb(state.hairTip || '#a67b45'), hiC = rgb(state.hairHi || '#dcb888');
-  const rootLen = state.hairRootLen === undefined ? 0.25 : state.hairRootLen, tipStart = state.hairTipStart === undefined ? 0.65 : state.hairTipStart, hiPow = state.hairHiPow === undefined ? 0.4 : state.hairHiPow;
-  const hairAt = (t, sv, ph) => { /* root -> base -> tip ombre with strand shadows and caught highlights, baked to a vertex color */
-    const fl = mhClamp(t + (sv - 0.5) * 0.2, 0, 1), c = rootC.clone().lerp(base3, sstep(0, Math.max(0.01, rootLen), fl)); c.lerp(tipC, sstep(tipStart, 1, fl));
-    c.multiplyScalar(0.6 + 0.4 * sstep(0, 0.5, sv)); const hl = sstep(0.65, 0.95, mhClamp(sv + 0.12 * Math.sin(t * 9 + ph), 0, 1)); c.lerp(hiC, hl * hiPow); return c; };
-  const lin2 = c => new THREE.Color(Math.pow(c.r, 2.2), Math.pow(c.g, 2.2), Math.pow(c.b, 2.2));
-  const capCol = (t, ang) => { if (!blend) return new THREE.Color(1, 1, 1); const sv = 0.5 + 0.5 * Math.sin(ang * 60 + Math.sin(ang * 17) * 3); return hairAt(t, sv, ang * 5).multiplyScalar(0.8); };
+  const base3 = rgb(S.hairColor), blend = S.hairBlend === 'on';
+  const rootC = rgb(S.hairRoot || '#1f1209'), tipC = rgb(S.hairTip || '#a67b45'), hiC = rgb(S.hairHi || '#dcb888');
+  const rootLen = S.hairRootLen ?? 0.25, tipStart = S.hairTipStart ?? 0.65, hiPow = S.hairHiPow ?? 0.4;
+  const hairAt = (t, sv, ph) => {
+    const fl = mhClamp(t + (sv - 0.5) * 0.2, 0, 1);
+    const color = rootC.clone().lerp(base3, sstep(0, Math.max(0.01, rootLen), fl));
+    color.lerp(tipC, sstep(tipStart, 1, fl));
+    color.multiplyScalar(0.6 + 0.4 * sstep(0, 0.5, sv));
+    const highlight = sstep(0.65, 0.95, mhClamp(sv + 0.12 * Math.sin(t * 9 + ph), 0, 1));
+    return color.lerp(hiC, highlight * hiPow);
+  };
+  // glTF and the renderer both expect linear vertex colors.
+  const capCol = (t, angle) => {
+    if (!blend) return new THREE.Color(1, 1, 1);
+    const strand = 0.5 + 0.5 * Math.sin(angle * 60 + Math.sin(angle * 17) * 3);
+    return hairAt(t, strand, angle * 5).multiplyScalar(0.8).convertSRGBToLinear();
+  };
   /* ---- scalp cap ---- */
   if (st) {
     const cap = (v) => { const s = vs[v]; if (s <= -0.04) return 0; if (P[v * 3 + 1] > hatY - 0.012 * H) return 0.0012; if (s <= 0) return 0.0012; const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2] - cz, el = mhClamp((y - cy) / (hh / 2), -1, 1);
@@ -1262,8 +1276,20 @@ function buildHairMH(S, res) {
           let out = c.clone().sub(s < 4 ? ctr : new THREE.Vector3(0, c.y, cz - 0.02)).normalize(); if (c.y < nk.y + 0.03 * H) out = new THREE.Vector3(0, 0, c.z > cz ? 1 : -1); if (grp.flow === 'tail' && t > 0.4) out = new THREE.Vector3(1, 0, 0.2).normalize();
           let bi = new THREE.Vector3().crossVectors(tan, out); if (bi.lengthSq() < 1e-6) bi.set(1, 0, 0); bi.normalize();
           const hw2 = wid * 0.5 * (1 - 0.65 * sstep(0.55, 1, t)) * (0.4 + 0.6 * sstep(0, 0.12, t));
-          for (const sg of [-1, 1]) { const q = c.clone().addScaledVector(bi, sg * hw2); pos.push(q.x, q.y, q.z); uv.push(sg < 0 ? 0 : 1, t); const sh = 0.55 + 0.45 * sstep(0, 0.4, t), hc2 = blend ? hairAt(t, mhClamp(strandV + (sg < 0 ? -0.05 : 0.05), 0, 1), strandPh).multiplyScalar(0.85 + 0.3 * (jit - 0.78) / 0.4) : null; if (hc2) col.push(hc2.r, hc2.g, hc2.b); else col.push(tint.r * sh, tint.g * sh, tint.b * sh);
-            const dn = mhClamp((nk.y + 0.05 * H - q.y) / (0.18 * H), 0, 1), wc = 0.9 * dn; sI.push(4, 2, 0, 0); sW.push(1 - wc, wc, 0, 0); }
+          for (const sg of [-1, 1]) {
+            const q = c.clone().addScaledVector(bi, sg * hw2);
+            pos.push(q.x, q.y, q.z);
+            uv.push(sg < 0 ? 0 : 1, t);
+            const shade = 0.55 + 0.45 * sstep(0, 0.4, t);
+            const color = blend
+              ? hairAt(t, mhClamp(strandV + sg * 0.05, 0, 1), strandPh).multiplyScalar(0.85 + 0.3 * (jit - 0.78) / 0.4)
+              : tint.clone().multiplyScalar(shade);
+            color.convertSRGBToLinear();
+            col.push(color.r, color.g, color.b);
+            const dn = mhClamp((nk.y + 0.05 * H - q.y) / (0.18 * H), 0, 1), wc = 0.9 * dn;
+            sI.push(4, 2, 0, 0);
+            sW.push(1 - wc, wc, 0, 0);
+          }
         }
         for (let s = 0; s < path.length - 1; s++) { const a = base + s * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
         base += path.length * 2;
@@ -4126,7 +4152,7 @@ async function exportGLB(mode = 'generic') {
     progress.textContent = 'Baking animation clips…';
     await paintProgress();
     const animations = await buildAnimClips(forBot);
-    if (forBot) rigGroup.userData.fdfdBot = { version: 1, slot: botSlot, personality: botPersonality, height: state.height };
+    if (forBot) rigGroup.userData.fdfdBot = { version: 1, slot: botSlot, personality: botPersonality, height: state.height, hairVertexColors: true };
     applyPoseToBones(bones, lastRes.J, restPose(), [0, 0, 0]);
     if (state.skinKind === 'skin') meshes.forEach(sm => { if (sm.userData.spec.kind === 'skin') {
       const eg = skinExportGeo(sm.geometry), sc = lin(state.skin).multiplyScalar(0.8);
