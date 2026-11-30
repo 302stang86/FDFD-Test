@@ -794,24 +794,30 @@ func placement_height(at: Vector2, excluded: Array) -> float:
 func outline_snap(point: Vector2) -> Vector2:
 	var closest := snap_value(point)
 	var best := 1.0
-	var roof := tool == "draw_roof"
 	for entity in entities:
+		if entity.get("k") != "wall" and not PARTS.WALL_IDS.has(entity.get("id")):
+			continue
 		var height := float(entity.get("y", 0.0))
+		var rise := 0.0
 		var points: Array[Vector2] = []
+		var rotation := Basis.from_euler(MAP_LAYOUT.piece_rotation(entity))
+		var origin := entity_centre(entity)
 		if entity.get("k") == "wall":
 			var style: Dictionary = MAP_LAYOUT.WALLS.get(entity.get("t"), {})
-			if roof:
-				height += float(style.get("h", PARTS.STORY_HEIGHT))
+			rise = float(style.get("h", PARTS.STORY_HEIGHT))
 			points = MAP_LAYOUT.points_of(entity)
-		elif PARTS.WALL_IDS.has(entity.get("id")):
-			if roof:
-				height += PARTS.STORY_HEIGHT * float(entity["s"])
-			var centre := Vector2(entity["x"], entity["z"])
-			var offset := Vector2(float(entity.get("length", 4.0)) * float(entity["s"]) / 2.0, 0).rotated(-deg_to_rad(float(entity["r"])))
-			points.assign([centre - offset, centre + offset])
-		if not is_equal_approx(height, build_level):
-			continue
+		else:
+			rise = PARTS.STORY_HEIGHT * float(entity["s"])
+			var offset := Vector2(float(entity.get("length", 4.0)) * float(entity["s"]) / 2.0, 0)
+			points.assign([origin - offset, origin + offset])
+		var snapped_corners: Array[Vector2] = []
 		for corner in points:
+			var local := corner - origin
+			for edge_height in [0.0, rise]:
+				var world := rotation * Vector3(local.x, edge_height, local.y)
+				if absf(height + world.y - build_level) < 0.05:
+					snapped_corners.append(origin + Vector2(world.x, world.z))
+		for corner in snapped_corners:
 			var distance := corner.distance_to(point)
 			if distance < best:
 				best = distance
@@ -1331,9 +1337,14 @@ func pick(screen: Vector2) -> int:
 			if hit != null:
 				score = origin.distance_to(hit)
 		elif kind == "slab":
-			var hit = ground_point(screen, float(entity.get("y", 0.0)))
-			if hit != null and Geometry2D.is_point_in_polygon(Vector2(hit.x, hit.z), PackedVector2Array(MAP_LAYOUT.points_of(entity))):
-				score = origin.distance_to(hit)
+			var centre := entity_centre(entity)
+			var pivot := Vector3(centre.x, float(entity.get("y", 0.0)), centre.y)
+			var basis := Basis.from_euler(MAP_LAYOUT.piece_rotation(entity))
+			var hit = Plane(basis.y, pivot).intersects_ray(origin, direction)
+			if hit != null:
+				var local: Vector3 = basis.inverse() * (hit - pivot) + pivot
+				if Geometry2D.is_point_in_polygon(Vector2(local.x, local.z), PackedVector2Array(MAP_LAYOUT.points_of(entity))):
+					score = origin.distance_to(hit)
 		elif kind == "wall":
 			var style: Dictionary = MAP_LAYOUT.WALLS.get(String(entity.get("t", "brick_low")), MAP_LAYOUT.WALLS["brick_low"])
 			var points := MAP_LAYOUT.points_of(entity)
