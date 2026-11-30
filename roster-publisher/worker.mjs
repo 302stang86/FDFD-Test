@@ -39,8 +39,14 @@ export default {
       );
       if (!identity.ok) return reply("Sign in again before publishing.", 401);
       const user = (await identity.json()).users?.[0];
-      if (user?.localId !== env.FIREBASE_PUBLISHER_UID || user.email?.toLowerCase() !== allowedEmail || !user.emailVerified || user.disabled) {
-        return reply("Roster publishing requires the verified DEV account.", 403);
+      if (!user || user.email?.toLowerCase() !== allowedEmail || user.disabled) {
+        return reply("Sign in with the roster publisher's Firebase account.", 403);
+      }
+      if (user.localId !== env.FIREBASE_PUBLISHER_UID.trim()) {
+        return reply("The publisher UID in Cloudflare does not match this Firebase account.", 403);
+      }
+      if (!user.emailVerified) {
+        return reply("Verify your Firebase account email before publishing.", 403);
       }
       const model = new Uint8Array(await request.arrayBuffer());
       if (model.length !== length || model[0] !== 31 || model[1] !== 139 || model[2] !== 8) {
