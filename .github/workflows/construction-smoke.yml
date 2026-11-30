@@ -19,3 +19,72 @@ jobs:
           ! grep -E 'Parse Error|Compilation failed|Shader compilation failed' "$RUNNER_TEMP/import.log"
           "$godot" --headless --path . --quit-after 5 2>&1 | tee "$RUNNER_TEMP/run.log"
           ! grep -E 'SCRIPT ERROR|Shader compilation failed' "$RUNNER_TEMP/run.log"
+          cat > "$RUNNER_TEMP/construction_smoke.gd" <<'GDSCRIPT'
+          extends SceneTree
+
+          const MAP := preload("res://map_layout.gd")
+          const EDITOR := preload("res://map_editor.gd")
+          const STREET := preload("res://street_props.gd")
+
+          func _initialize() -> void:
+          	run.call_deferred()
+
+          func run() -> void:
+          	var editor := EDITOR.new()
+          	root.add_child(editor)
+          	await process_frame
+          	editor.set_tool("draw_roof")
+          	editor.build_level = 10.0
+          	editor.draft.assign([Vector2(12, 12), Vector2(17, 12), Vector2(17, 14), Vector2(14, 14), Vector2(14, 17), Vector2(12, 17)])
+          	editor.finish_draft(true)
+          	assert(editor.entities.size() == 1 and editor.entities[0]["k"] == "slab")
+          	assert(MAP.valid_published(editor.current_layout()))
+          	editor.selection.assign([0])
+          	editor.property_changed("pitch", 15.0)
+          	assert(is_equal_approx(editor.built[0][0].rotation_degrees.x, 15.0))
+          	editor.queue_free()
+          	await process_frame
+
+          	var world := Node3D.new()
+          	root.add_child(world)
+          	var objects := [
+          		{"k": "prop", "id": "build_window", "x": 0, "y": 0, "z": 0, "r": 0, "s": 1, "length": 6},
+          		{"k": "prop", "id": "build_collapsed", "x": 8, "y": 0, "z": 0, "r": 0, "s": 1},
+          		{"k": "prop", "id": "build_straight_stairs", "x": 0, "y": 0, "z": 12, "r": 0, "s": 1},
+          		{"k": "prop", "id": "build_l_stairs", "x": 7, "y": 0, "z": 12, "r": 0, "s": 1},
+          		{"k": "prop", "id": "build_ramp", "x": 14, "y": 0, "z": 12, "r": 0, "s": 1},
+          		{"k": "slab", "t": "floor", "p": [[25, 5], [29, 5], [29, 10], [27, 10], [27, 8], [25, 8]], "y": 2.5}
+          	]
+          	var layout := {"version": 2, "objects": objects}
+          	assert(MAP.valid_published(layout))
+          	var pieces := MAP.new().build(world, layout)
+          	assert(pieces.size() == objects.size())
+          	var truck := STREET.new().place(world, "box_truck_climb", Vector2(25, 25), 0)
+          	assert(truck != null)
+          	var trimmed := false
+          	for child in truck.find_children("*", "MeshInstance3D", true, false):
+          		for i in child.get_surface_override_material_count():
+          			if child.get_surface_override_material(i) is ShaderMaterial:
+          				trimmed = true
+          	assert(trimmed)
+          	await physics_frame
+          	await physics_frame
+          	var space := world.get_world_3d().direct_space_state
+          	var a := Vector3(0, 1.4, 1.5)
+          	var b := Vector3(0, 1.4, -1.5)
+          	var mask := MAP.PARTS.WINDOW_BARRIER
+          	assert(space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty())
+          	assert(not space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1 | mask)).is_empty())
+          	assert(not space.intersect_ray(PhysicsRayQueryParameters3D.create(a + Vector3.RIGHT * 2, b + Vector3.RIGHT * 2, 1)).is_empty())
+          	for x in [0, 14]:
+          		var surface := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(x, 4, 9.5), Vector3(x, -1, 9.5), 1))
+          		assert(not surface.is_empty() and absf(surface.position.y - 1.25) < 0.05)
+          	var slab := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(28, 4, 9), Vector3(28, -1, 9), 1))
+          	assert(not slab.is_empty() and absf(slab.position.y - 2.5) < 0.05)
+          	assert(space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(26, 4, 9), Vector3(26, -1, 9), 1)).is_empty())
+          	print("Construction checks passed")
+          	quit()
+          GDSCRIPT
+          timeout 70s "$godot" --headless --path . --script "$RUNNER_TEMP/construction_smoke.gd" 2>&1 | tee "$RUNNER_TEMP/construction.log"
+          grep -F 'Construction checks passed' "$RUNNER_TEMP/construction.log"
+          ! grep -E 'SCRIPT ERROR|Shader compilation failed' "$RUNNER_TEMP/construction.log"
