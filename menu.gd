@@ -29,6 +29,7 @@ var account_button: Button
 var play_button: Button
 var lobby: ROOM_LOBBY
 var dev_button: Button
+var game_update_button: Button
 var signed_in_email := ""
 var dev_bot: DEV_BOT
 var dev_bot_status := ""
@@ -140,6 +141,8 @@ func _ready() -> void:
 	account_button = menu_button(header_actions, "Guest", show_drawer.bind("Multiplayer"), true)
 	dev_button = menu_button(header_actions, "DEV", open_dev, true)
 	dev_button.hide()
+	if OS.has_feature("web"):
+		setup_game_updates(header_actions)
 	layout = BoxContainer.new()
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_theme_constant_override("separation", 14)
@@ -785,6 +788,49 @@ func refresh_maps() -> void:
 			maps.select(index)
 			break
 	update_summary()
+
+func setup_game_updates(actions: HBoxContainer) -> void:
+	game_update_button = menu_button(actions, "Update available", reload_game, true)
+	game_update_button.hide()
+	JavaScriptBridge.eval("""
+		(() => {
+			const current = document.querySelector('meta[name="field-day-build"]')?.content;
+			if (!current || window.fieldDayUpdate) return;
+			const destination = new URL('.', location.href);
+			const manifest = new URL('version.json', destination);
+			window.fieldDayUpdate = { available: '', reload() {
+				if (!this.available) return;
+				destination.searchParams.set('v', this.available);
+				location.assign(destination.href);
+			}};
+			async function check() {
+				try {
+					const response = await fetch(manifest, { cache: 'no-store' });
+					if (!response.ok) return;
+					const { build } = await response.json();
+					if (/^build-[a-f0-9]{12}$/.test(build)) {
+						window.fieldDayUpdate.available = build === current ? '' : build;
+					}
+				} catch {}
+			}
+			check();
+			setInterval(check, 60000);
+		})();
+	""", true)
+	var timer := Timer.new()
+	timer.wait_time = 5.0
+	timer.timeout.connect(func():
+		var update = JavaScriptBridge.get_interface("fieldDayUpdate")
+		game_update_button.visible = update != null and not String(update.available).is_empty())
+	add_child(timer)
+	timer.start()
+
+func reload_game() -> void:
+	if is_instance_valid(arena) or is_instance_valid(editor):
+		return
+	var update = JavaScriptBridge.get_interface("fieldDayUpdate")
+	if update != null:
+		update.reload()
 
 func play_match(replacement: DEV_BOT = null) -> void:
 	arena = ARENA.instantiate()
