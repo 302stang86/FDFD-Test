@@ -16,7 +16,7 @@ export default {
     };
     const reply = (message, status) => Response.json({ message }, { status, headers });
     if (request.method === "GET" && new URL(request.url).pathname === "/health") {
-      return reply("Field Day roster publisher is running.", 200);
+      return Response.json({ message: "Field Day roster publisher is running.", revision: "account-diagnostics-v2" }, { headers });
     }
     if (request.headers.get("Origin") !== origin) return reply("Origin denied.", 403);
     const route = /^\/roster\/(0|[1-9]|1[0-2])$/.exec(new URL(request.url).pathname);
