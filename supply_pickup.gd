@@ -10,6 +10,7 @@ const COLLECT_RADIUS := 0.90
 
 var id: int
 var kind: int
+var spawn_origin: Vector3
 var age := 0.0
 var velocity := Vector3.ZERO
 var landed := false
@@ -20,6 +21,7 @@ var marker_material: StandardMaterial3D
 func setup(serial: int, item: int, origin: Vector3) -> void:
 	id = serial
 	kind = item
+	spawn_origin = origin
 	position = origin
 	add_child(model)
 	var accent: Color = LASER_COLORS[id % LASER_COLORS.size()] if kind == Kind.LASER else COLORS[kind]
