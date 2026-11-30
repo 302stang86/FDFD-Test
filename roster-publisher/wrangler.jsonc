@@ -1,5 +1,5 @@
 {
-  "name": "field-day-roster-publisher",
+  "name": "fdfd",
   "main": "worker.mjs",
   "compatibility_date": "2026-11-29",
   "compatibility_flags": ["nodejs_compat"]
