@@ -50,6 +50,9 @@ jobs:
           # Keep the public URL stable while versioning the larger game assets.
           sed "s|<head>|<head><base href=\"./$build/\">|" "$export_dir/index.html" > "$site/index.html"
           grep -Fq "<base href=\"./$build/\">" "$site/index.html"
+          # Identify the running build and publish the latest version for menu checks.
+          sed -i "s|<head>|<head><meta name=\"field-day-build\" content=\"$build\">|" "$site/index.html"
+          printf '{"build":"%s"}\n' "$build" > "$site/version.json"
           cat > "$site/404.html" <<EOF
           <!doctype html>
           <html lang="en">
