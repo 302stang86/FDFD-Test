@@ -35,7 +35,6 @@ var dev_bot: DEV_BOT
 var dev_bot_status := ""
 var dev_save_callback: JavaScriptObject
 var frame: VBoxContainer
-var menu_scroll: ScrollContainer
 var mobile_device := false
 var outfits: OptionButton
 var markers: OptionButton
@@ -105,19 +104,13 @@ func _ready() -> void:
 	frame = VBoxContainer.new()
 	frame.add_theme_constant_override("separation", 0)
 	add_child(frame)
-	frame.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	var scroll := ScrollContainer.new()
-	menu_scroll = scroll
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	frame.add_child(scroll)
+	frame.set_anchors_and_offsets_preset(PRESET_TOP_LEFT)
 	var padding := MarginContainer.new()
 	for edge in ["left", "right", "top", "bottom"]:
 		padding.add_theme_constant_override("margin_" + edge, 16)
 	padding.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	padding.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.add_child(padding)
+	frame.add_child(padding)
 	var main := VBoxContainer.new()
 	main.add_theme_constant_override("separation", 14)
 	padding.add_child(main)
@@ -295,23 +288,11 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 func update_menu_layout() -> void:
-	var fit := mobile_device or mobile_button.button_pressed
-	menu_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if fit else ScrollContainer.SCROLL_MODE_AUTO
-	menu_scroll.follow_focus = not fit
-	if fit:
-		frame.set_anchors_and_offsets_preset(PRESET_TOP_LEFT)
-		var minimum := frame.get_combined_minimum_size().max(Vector2(940, 650))
-		var factor := maxf(0.01, minf(1.0, minf(size.x / minimum.x, size.y / minimum.y)))
-		frame.scale = Vector2.ONE * factor
-		frame.size = size / factor
-	else:
-		frame.scale = Vector2.ONE
-		frame.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	var compact := not fit and size.x < 900.0
+	var mobile_layout := mobile_device or mobile_button.button_pressed
+	var compact := not mobile_layout and size.x < 900.0
 	header.vertical = size.x < 520.0
 	layout.vertical = compact
 	side.vertical = compact
-	navigation.vertical = not compact
 	for button in navigation_buttons.values():
 		button.custom_minimum_size.x = 0 if compact else 148
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -320,6 +301,14 @@ func update_menu_layout() -> void:
 	stage.custom_minimum_size.y = 260 if compact else 340
 	play_dock.custom_minimum_size.x = 0 if compact else 465
 	play_dock.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_SHRINK_END
+
+	# Measure the visible drawer so all menu controls fit without scrolling.
+	var minimum := frame.get_combined_minimum_size().max(Vector2.ONE)
+	if mobile_layout:
+		minimum = minimum.max(Vector2(940, 650))
+	var factor := clampf(minf(size.x / minimum.x, size.y / minimum.y), 0.01, 1.0)
+	frame.scale = Vector2.ONE * factor
+	frame.size = size / factor
 
 func can_use_dev() -> bool:
 	return cheats_unlocked or signed_in_email.sha256_text() == DEV_ACCOUNT_EMAIL_HASH
