@@ -34,12 +34,15 @@ jobs:
           unzip -j "$RUNNER_TEMP/templates.tpz" 'templates/web_nothreads_release.zip' -d "$templates"
       - name: Export the game
         shell: bash
+        env:
+          ROSTER_PUBLISHER_URL: ${{ vars.ROSTER_PUBLISHER_URL }}
         run: |
           build="build-${GITHUB_SHA:0:12}"
           site="$RUNNER_TEMP/site"
           export_dir="$site/$build"
           mkdir -p "$export_dir"
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --editor --import
+          "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_roster.gd"
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --export-release Web "$export_dir/index.html"
           test -s "$export_dir/index.html"
           test -s "$export_dir/index.wasm"
@@ -53,6 +56,10 @@ jobs:
           # Identify the running build and publish the latest version for menu checks.
           sed -i "s|<head>|<head><meta name=\"field-day-build\" content=\"$build\">|" "$site/index.html"
           printf '{"build":"%s"}\n' "$build" > "$site/version.json"
+          if [[ -n "$ROSTER_PUBLISHER_URL" ]]; then
+            [[ "$ROSTER_PUBLISHER_URL" =~ ^https://[a-z0-9.-]+\.workers\.dev/?$ ]]
+            sed -i "s|<head>|<head><meta name=\"field-day-roster-publisher\" content=\"$ROSTER_PUBLISHER_URL\">|" "$site/index.html"
+          fi
           cat > "$site/404.html" <<EOF
           <!doctype html>
           <html lang="en">

@@ -3149,6 +3149,7 @@ function updateBotExportStatus() {
   status.textContent = missing.length ? 'Needs keyframes or an assigned clip: ' + missing.map(action => botConfig.actions[action]).join(', ') : 'All gameplay animations are ready.';
   $('exportTestBot').disabled = exporting || missing.length > 0;
   if ($('saveTestBot')) $('saveTestBot').disabled = exporting || missing.length > 0;
+  if ($('publishOperative')) $('publishOperative').disabled = exporting || missing.length > 0;
   $('restoreBotClips').hidden = !missing.length;
 }
 function tabBot(body) {
@@ -3198,6 +3199,16 @@ function tabBot(body) {
     saveButton.id = 'saveTestBot';
     saveButton.onclick = () => exportGLB('apply');
     buttons.appendChild(saveButton);
+  }
+  if (window.frameElement?.fdfdPublishOperative) {
+    const publish = mkEl('button', 'btn', 'Publish to Roster');
+    publish.id = 'publishOperative';
+    publish.onclick = () => {
+      if (confirm('Publish ' + botConfig.profiles[botSlot].outfit + ' for everyone who plays Field Day?')) {
+        exportGLB('publish');
+      }
+    };
+    buttons.appendChild(publish);
   }
   body.appendChild(buttons);
   const status = mkEl('p', 'ctl');
@@ -4127,7 +4138,8 @@ async function buildAnimClips(forBot) {
 async function exportGLB(mode = 'generic') {
   if (exporting) return;
   stopWardrobePreview();
-  const forBot = mode === 'test' || mode === 'apply';
+  const publishSlot = botSlot;
+  const forBot = mode === 'test' || mode === 'apply' || mode === 'publish';
   if (forBot && missingBotActions().length) { updateBotExportStatus(); return; }
   exporting = true;
   $('app').inert = true;
@@ -4177,7 +4189,11 @@ async function exportGLB(mode = 'generic') {
         reject(error);
       }
     });
-    if (mode === 'apply') {
+    if (mode === 'publish') {
+      progress.textContent = 'Publishing the character for all players…';
+      await paintProgress();
+      toast(await window.frameElement.fdfdPublishOperative(publishSlot, glb));
+    } else if (mode === 'apply') {
       progress.textContent = 'Importing and saving the bot in Field Day…';
       await paintProgress();
       const error = window.frameElement?.fdfdSaveBot?.(glb);
