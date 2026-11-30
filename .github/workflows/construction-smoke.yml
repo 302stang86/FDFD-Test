@@ -33,6 +33,12 @@ jobs:
           	var editor := EDITOR.new()
           	root.add_child(editor)
           	await process_frame
+          	editor.set_tool("draw_floor")
+          	editor.add_entity({"k": "wall", "t": "build_wall", "p": [[1.25, 1.25], [4.25, 1.25]], "y": 0.0})
+          	assert(editor.outline_snap(Vector2(1.40, 1.40)).is_equal_approx(Vector2(1.25, 1.25)))
+          	editor.build_level = 2.5
+          	assert(editor.outline_snap(Vector2(1.40, 1.40)).is_equal_approx(Vector2(1.25, 1.25)))
+          	editor.new_map()
           	editor.set_tool("draw_roof")
           	editor.build_level = 10.0
           	editor.draft.assign([Vector2(12, 12), Vector2(17, 12), Vector2(17, 14), Vector2(14, 14), Vector2(14, 17), Vector2(12, 17)])
@@ -79,6 +85,8 @@ jobs:
           	for x in [0, 14]:
           		var surface := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(x, 4, 9.5), Vector3(x, -1, 9.5), 1))
           		assert(not surface.is_empty() and absf(surface.position.y - 1.25) < 0.05)
+          	var turn := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(9.1, 4, 8.5), Vector3(9.1, -1, 8.5), 1))
+          	assert(not turn.is_empty() and absf(turn.position.y - 1.875) < 0.05)
           	var slab := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(28, 4, 9), Vector3(28, -1, 9), 1))
           	assert(not slab.is_empty() and absf(slab.position.y - 2.5) < 0.05)
           	assert(space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(26, 4, 9), Vector3(26, -1, 9), 1)).is_empty())
