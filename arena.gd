@@ -6,6 +6,7 @@ const STANDING_HEIGHT := 1.5
 const CROUCH_HEIGHT := 1.0
 const STANDING_EYE := 1.35
 const CROUCH_EYE := 0.85
+const PONDS := preload("res://map_ponds.gd")
 const KEY_BINDINGS := preload("res://key_bindings.gd")
 const LOOK := 0.0025
 const MOBILE_LOOK := 0.0013
@@ -173,6 +174,7 @@ var weather_override := -1
 var time_of_day := 0
 var weather := 0
 var effect_lights: Array[Node] = []
+var pond_outlines: Array[PackedVector2Array] = []
 
 func bot_sight_limit(target: Vector3) -> float:
 	var illuminated := false
@@ -237,6 +239,10 @@ func _ready() -> void:
 			add_child(border)
 			border.generate_border(self, active_outline)
 			border.draw_footprint(active_outline)
+		set_meta("daylight", time_of_day)
+		for entity in custom_layout.get("objects", []):
+			if entity.get("k") == "pond":
+				pond_outlines.append(PONDS.outline(entity))
 		MAP_LAYOUT.new().build(self, custom_layout)
 	elif map_id > URBAN_MAP:
 		for cell in custom_layout:
@@ -353,7 +359,7 @@ func actor(point: Vector3, is_bot: bool = false, team: int = 0, skin: int = 0) -
 	add_child(body)
 	body.position = point
 	body.floor_snap_length = 0.35
-	body.collision_mask |= MAP_LAYOUT.STREET_PROPS.EDITOR_PARTS.WINDOW_BARRIER
+	body.collision_mask |= MAP_LAYOUT.PARTS.WINDOW_BARRIER | PONDS.WALK_BARRIER
 	return body
 
 func add_bot_part(body: CharacterBody3D, point: Vector3, dimensions: Vector3) -> void:
@@ -415,6 +421,7 @@ func clear_spawn_points(deterministic := false) -> Array[Vector3]:
 	clearance.size = Vector3(1.7, 1.65, 1.7)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = clearance
+	query.collision_mask = 1 | PONDS.WALK_BARRIER
 	var excluded: Array[RID] = [player.get_rid()]
 	for bot in bots:
 		excluded.append(bot.get_rid())
@@ -771,7 +778,7 @@ func has_standing_room() -> bool:
 	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 func trace(from: Vector3, to: Vector3, excluded: RID) -> Dictionary:
-	var ray := PhysicsRayQueryParameters3D.create(from, to, 0xffffffff ^ MAP_LAYOUT.STREET_PROPS.EDITOR_PARTS.WINDOW_BARRIER)
+	var ray := PhysicsRayQueryParameters3D.create(from, to, 0xffffffff ^ (MAP_LAYOUT.PARTS.WINDOW_BARRIER | PONDS.WALK_BARRIER))
 	ray.exclude = [excluded]
 	return get_world_3d().direct_space_state.intersect_ray(ray)
 
@@ -810,6 +817,9 @@ func update_online_duel(delta: float) -> void:
 			time_of_day = CONDITIONS.setting({"time_of_day": conditions[0]}, "time_of_day")
 			weather = CONDITIONS.setting({"weather": conditions[1]}, "weather")
 			CONDITIONS.apply(weather_environment, weather_sun, time_of_day, weather)
+			for fixture in get_tree().get_nodes_in_group("map_fixtures"):
+				if is_ancestor_of(fixture):
+					fixture.set_daylight(time_of_day)
 			online_conditions_received = true
 	online_send_left -= delta
 	if online_send_left <= 0.0:
@@ -1031,6 +1041,7 @@ func distant_respawn_point(include_player: bool) -> Vector3:
 	clearance.size = Vector3(1.7, 1.65, 1.7)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = clearance
+	query.collision_mask = 1 | PONDS.WALK_BARRIER
 	var space := get_world_3d().direct_space_state
 	for point in respawn_candidates:
 		query.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP * 0.90)

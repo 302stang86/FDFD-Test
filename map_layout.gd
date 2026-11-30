@@ -9,6 +9,7 @@ extends RefCounted
 
 const STREET_PROPS := preload("res://street_props.gd")
 
+const PONDS := STREET_PROPS.PONDS
 const PARTS := STREET_PROPS.EDITOR_PARTS
 const WALLS := {
 	"brick_low": {"label": "Low brick wall", "h": 1.1, "t": 0.35, "color": "#8a4f3e", "cap": "#9a9a95"},
@@ -108,20 +109,33 @@ func build_entity(parent: Node3D, entity: Dictionary, all: Array, index: int) ->
 	match String(entity.get("k", "prop")):
 		"prop":
 			var props := STREET_PROPS.new()
-			var prop := props.place(parent, String(entity.get("id", "crate")), Vector2(entity.get("x", 0.0), entity.get("z", 0.0)),
+			var id := String(entity.get("id", "crate"))
+			if PONDS.PLANTS.has(id):
+				var basis := Basis.from_euler(piece_rotation(entity)).scaled(Vector3.ONE * float(entity.get("s", 1.0)))
+				var transform := Transform3D(basis, Vector3(entity["x"], entity["y"], entity["z"]))
+				var plants := PONDS.planted(id, transform, all)
+				plants.transform = transform
+				parent.add_child(plants)
+				return [plants]
+			var prop := props.place(parent, id, Vector2(entity.get("x", 0.0), entity.get("z", 0.0)),
 				deg_to_rad(float(entity.get("r", 0.0))), float(entity.get("y", 0.0)), float(entity.get("s", 1.0)), false, float(entity.get("length", 4.0)))
 			if prop != null:
 				prop.rotation = piece_rotation(entity)
+				if prop is STREET_PROPS.LIGHTS:
+					prop.mode = int(entity.get("light_mode", 0))
+					prop.set_daylight(int(parent.get_meta("daylight", 0)))
 		"wall":
 			build_wall(parent, entity)
 		"road":
 			build_road(parent, entity, all, index)
 		"slab":
 			build_slab(parent, entity)
+		"pond":
+			parent.add_child(PONDS.build(PONDS.outline(entity)))
 	var nodes := []
 	for child_index in range(before, parent.get_child_count()):
 		nodes.append(parent.get_child(child_index))
-	if entity.get("k") != "prop" and not piece_rotation(entity).is_zero_approx() and not nodes.is_empty():
+	if entity.get("k") not in ["prop", "pond"] and not piece_rotation(entity).is_zero_approx() and not nodes.is_empty():
 		var origin := Vector2.ZERO
 		var points := points_of(entity)
 		for point in points:
@@ -468,12 +482,14 @@ static func valid_published(layout: Dictionary) -> bool:
 					return false
 				if item.has("length") and (not bounded_number(item["length"], 24.0) or item["length"] < 0.5):
 					return false
-			"wall", "road", "slab":
+				if item.get("light_mode", 0) not in [0, 1, 2]:
+					return false
+			"wall", "road", "slab", "pond":
 				var kind: String = item["k"]
 				var styles := WALLS if kind == "wall" else ROADS
 				if not item.get("p") is Array or item["p"].size() < 2:
 					return false
-				if kind != "slab" and not styles.has(item.get("t")):
+				if kind not in ["slab", "pond"] and not styles.has(item.get("t")):
 					return false
 				total_points += item["p"].size()
 				if total_points > 1200:
@@ -481,7 +497,9 @@ static func valid_published(layout: Dictionary) -> bool:
 				for point in item["p"]:
 					if not point is Array or point.size() != 2 or not bounded_number(point[0], 144.0) or not bounded_number(point[1], 144.0):
 						return false
-				if kind == "slab" and (item.get("t") not in ["floor", "roof"] or not valid_border(PackedVector2Array(points_of(item)), 144.0)):
+				if kind in ["slab", "pond"] and not valid_border(PackedVector2Array(points_of(item)), 144.0):
+					return false
+				if kind == "slab" and item.get("t") not in ["floor", "roof"]:
 					return false
 				if kind != "road" and not bounded_number(item.get("y", 0), 144.0):
 					return false

@@ -20,10 +20,10 @@ const MAP_LAYOUT := preload("res://map_layout.gd")
 const STREET_PROPS := preload("res://street_props.gd")
 const PARTS := MAP_LAYOUT.PARTS
 const TOP_LEVEL := PARTS.STORY_HEIGHT * PARTS.STORY_COUNT
-const OUTLINE_LABELS := {"draw_floor": "Draw custom floor", "draw_roof": "Draw custom roof"}
+const OUTLINE_LABELS := {"draw_floor": "Draw custom floor", "draw_roof": "Draw custom roof", "draw_pond": "Draw pond"}
 const URBAN_BORDER := preload("res://urban_border.gd")
-const CATEGORIES := {
-	"Terrain & trees": ["grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak"],
+var categories := {
+	"Terrain & trees": ["draw_pond", "shore_grass", "shore_reeds", "shore_flowers", "grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak"],
 	"Building pieces": ["build_wall", "build_doorway", "build_window", "build_collapsed", "draw_floor", "draw_roof", "build_floor", "build_roof", "build_straight_stairs", "build_l_stairs", "build_ramp"],
 	"Cover & barriers": ["crate", "brick_wall_low", "concrete_wall_tall", "jersey_barrier", "crowd_barricade", "bollard", "wood_fence", "chain_link_fence", "sawhorse", "barrel", "traffic_cone", "rubble_heap"],
 	"Vehicles": ["sedan", "pickup", "box_truck", "car_wreck", "flatbed", "box_truck_climb"],
@@ -31,7 +31,8 @@ const CATEGORIES := {
 	"Street furniture": ["hydrant", "trash_can", "bench", "planter", "hedge", "bus_stop", "vending_climb", "billboard", "gazebo", "fire_escape"],
 	"Climbable": ["container_20ft", "container_40ft", "dumpster_climb", "pallet_stairs", "jersey_stack", "retaining_wall", "transformer_climb", "planter_tier"],
 	"Hideouts (enterable)": ["porta_potty", "cargo_trailer", "container_interior", "dumpster_hideout", "bus_shelter_enclosed", "payphone_booth", "utility_cabinet", "construction_tent", "van_camper", "culvert"],
-	"Lighting & effects": ["ground_flare", "burning_barrel"],
+	"Lighting & effects": ["ground_flare", "burning_barrel"] + STREET_PROPS.LIGHTS.LABELS.keys(),
+	"House furniture": STREET_PROPS.EDITOR_PARTS.FURNITURE.keys(),
 }
 const PLAYER_SPAWN := Vector2(0, 35)
 const BOT_SPAWNS := [Vector2(-30, -30), Vector2(30, -30), Vector2(0, -37), Vector2(-32, 8), Vector2(32, -8)]
@@ -112,6 +113,7 @@ var props_box: VBoxContainer
 var prop_title: Label
 var spin := {}
 var style_pick: OptionButton
+var light_picker: OptionButton
 var closed_check: CheckBox
 var confirm: ConfirmationDialog
 var pending_confirm := Callable()
@@ -177,6 +179,7 @@ func build_world() -> void:
 		editor_spawns.add_child(marker)
 	layout_root = Node3D.new()
 	layout_root.name = "Layout"
+	layout_root.set_meta("daylight", time_of_day)
 	add_child(layout_root)
 	ghost_root = Node3D.new()
 	add_child(ghost_root)
@@ -280,6 +283,11 @@ func line_material() -> StandardMaterial3D:
 
 func apply_conditions() -> void:
 	CONDITIONS.apply(world_environment, sun, time_of_day, weather)
+	if is_instance_valid(layout_root):
+		layout_root.set_meta("daylight", time_of_day)
+		for fixture in get_tree().get_nodes_in_group("map_fixtures"):
+			if layout_root.is_ancestor_of(fixture):
+				fixture.set_daylight(time_of_day)
 	overhead_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	overhead_environment.ambient_light_color = world_environment.ambient_light_color.lerp(Color.WHITE, 0.55)
 	overhead_environment.ambient_light_energy = maxf(0.68, world_environment.ambient_light_energy)
@@ -437,7 +445,7 @@ func build_ui() -> void:
 	left_box.add_child(walk_check)
 	left_box.add_child(HSeparator.new())
 	category_pick = OptionButton.new()
-	for category in CATEGORIES:
+	for category in categories:
 		category_pick.add_item(category)
 	category_pick.item_selected.connect(fill_palette)
 	left_box.add_child(category_pick)
@@ -479,6 +487,11 @@ func build_ui() -> void:
 	style_pick = OptionButton.new()
 	style_pick.item_selected.connect(func(index: int): property_changed("t", style_pick.get_item_metadata(index)))
 	props_box.add_child(style_pick)
+	light_picker = OptionButton.new()
+	for mode in ["Light: Auto", "Light: On", "Light: Off"]:
+		light_picker.add_item(mode)
+	light_picker.item_selected.connect(func(index: int): property_changed("light_mode", index))
+	props_box.add_child(light_picker)
 	closed_check = CheckBox.new()
 	closed_check.text = "Closed loop"
 	closed_check.toggled.connect(func(on: bool): property_changed("closed", on))
@@ -610,7 +623,7 @@ func set_status(text: String) -> void:
 func fill_palette(index: int) -> void:
 	palette_list.clear()
 	var category: String = category_pick.get_item_text(index)
-	for id in CATEGORIES[category]:
+	for id in categories[category]:
 		palette_list.add_item(OUTLINE_LABELS[id] if OUTLINE_LABELS.has(id) else STREET_PROPS.label_of(id)[0])
 		palette_list.set_item_metadata(palette_list.item_count - 1, id)
 
@@ -626,7 +639,7 @@ func set_tool(name: String) -> void:
 	road_pick.visible = name == "road" or name == "intersection"
 	width_spin.get_parent().visible = name == "road" or name == "intersection"
 	walk_check.visible = name == "road" or name == "intersection"
-	level_picker.visible = name == "wall" or OUTLINE_LABELS.has(name) or (name == "place" and place_id.begins_with("build_"))
+	level_picker.visible = name == "wall" or name in ["draw_floor", "draw_roof"] or (name == "place" and place_id.begins_with("build_"))
 	if name != "place":
 		if not OUTLINE_LABELS.has(name):
 			palette_list.deselect_all()
@@ -639,6 +652,7 @@ func set_tool(name: String) -> void:
 		"wall": set_status("Click to add wall points (they snap to other walls so corners connect). Enter / right-click to finish. Click the first point to close a loop.")
 		"road": set_status("Click to lay road points. Enter / right-click to finish. Roads that touch get crosswalks automatically.")
 		"intersection": set_status("Click to drop a 4-way intersection (two crossing roads using the road settings).")
+		"draw_pond": set_status("Click shoreline corners. Press Enter or click the first corner to finish the pond.")
 		"draw_floor", "draw_roof": set_status("Choose a story, then click corners at wall ends. Press Enter or click the first corner to finish.")
 		"place": set_status("Click to place. Q/E rotate, PageUp/PageDown height, right-click or Esc to stop.")
 
@@ -722,7 +736,7 @@ func ground_point(screen: Vector2, level: float) -> Variant:
 func update_cursor() -> void:
 	var mouse := get_viewport().get_mouse_position()
 	var over_ui := get_viewport().gui_get_hovered_control() != null
-	var level := build_level if tool == "wall" or OUTLINE_LABELS.has(tool) else 0.0
+	var level := build_level if tool == "wall" or tool in ["draw_floor", "draw_roof"] else 0.0
 	var hit = ground_point(mouse, level)
 	cursor_valid = hit != null and not over_ui and not looking
 	if hit != null:
@@ -757,7 +771,7 @@ func snap_vertex(point: Vector2, skip_entity := -1, skip_vertex := -1) -> Vector
 
 func surface_height(at: Vector2, exclude: Array) -> float:
 	var space := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(Vector3(at.x, 40.0, at.y), Vector3(at.x, -1.0, at.y))
+	var query := PhysicsRayQueryParameters3D.create(Vector3(at.x, 40.0, at.y), Vector3(at.x, -1.0, at.y), 1)
 	query.exclude = exclude
 	var hit := space.intersect_ray(query)
 	if hit.is_empty():
@@ -787,11 +801,15 @@ func building_max_height(entity: Dictionary) -> float:
 	return 12.0
 
 func placement_height(at: Vector2, excluded: Array) -> float:
+	if MAP_LAYOUT.PONDS.PLANTS.has(place_id):
+		return 0.0
 	if place_id.begins_with("build_"):
 		return minf(build_level, building_max_height({"id": place_id}))
 	return surface_height(at, excluded) if stack_on else 0.0
 
 func outline_snap(point: Vector2) -> Vector2:
+	if tool == "draw_pond":
+		return snap_value(point)
 	var closest := snap_value(point)
 	var best := 1.0
 	for entity in entities:
@@ -910,7 +928,7 @@ func draw_overlay() -> void:
 		any = true
 	if (tool in ["wall", "road", "border"] or OUTLINE_LABELS.has(tool)) and not draft.is_empty():
 		var half := road_width * 0.5 if tool == "road" else 0.15
-		var level := build_level + 0.04 if tool == "wall" or OUTLINE_LABELS.has(tool) else 0.2
+		var level := build_level + 0.04 if tool == "wall" or tool in ["draw_floor", "draw_roof"] else 0.2
 		var points := draft.duplicate()
 		if cursor_valid:
 			points.append(border_position(cursor) if tool == "border" else (outline_snap(cursor) if OUTLINE_LABELS.has(tool) else snap_vertex(cursor)))
@@ -958,6 +976,13 @@ func rebuild_entity(index: int) -> void:
 			layout_root.remove_child(node)
 			node.queue_free()
 	built[index] = layout_builder.build_entity(layout_root, entities[index], entities, index)
+	if entities[index].get("k") == "pond":
+		refresh_shoreline()
+
+func refresh_shoreline() -> void:
+	for index in built.size():
+		if MAP_LAYOUT.PONDS.PLANTS.has(entities[index].get("id")):
+			rebuild_entity(index)
 
 func checkpoint() -> void:
 	undo_stack.append(JSON.stringify(current_layout()))
@@ -995,6 +1020,8 @@ func redo() -> void:
 func add_entity(entity: Dictionary) -> int:
 	entities.append(entity)
 	built.append(layout_builder.build_entity(layout_root, entity, entities, entities.size() - 1))
+	if entity.get("k") == "pond":
+		refresh_shoreline()
 	return entities.size() - 1
 
 func new_map() -> void:
@@ -1103,6 +1130,7 @@ func selection_changed() -> void:
 	for key in spin:
 		spin[key][0].visible = false
 	style_pick.visible = false
+	light_picker.visible = false
 	closed_check.visible = false
 	if not has:
 		prop_title.text = "Nothing selected"
@@ -1111,7 +1139,7 @@ func selection_changed() -> void:
 		var kind := String(entity.get("k", "prop"))
 		var extra := "" if selection.size() == 1 else "  (+%d more)" % (selection.size() - 1)
 		for key in ["pitch", "roll"]:
-			spin[key][0].visible = true
+			spin[key][0].visible = kind != "pond"
 			spin[key][1].value = float(entity.get(key, 0.0))
 		spin["y"][1].max_value = maxf(building_max_height(entity), float(entity.get("y", 0.0)))
 		if kind == "prop":
@@ -1119,11 +1147,16 @@ func selection_changed() -> void:
 			for key in ["x", "z", "y", "r", "s"]:
 				spin[key][0].visible = true
 				spin[key][1].value = float(entity.get(key, 1.0 if key == "s" else 0.0))
+			light_picker.visible = STREET_PROPS.LIGHTS.LABELS.has(entity["id"]) and entity["id"] != "traffic_light"
+			if light_picker.visible:
+				light_picker.select(int(entity.get("light_mode", 0)))
 			if PARTS.WALL_IDS.has(entity["id"]):
 				spin["length"][0].visible = true
 				spin["length"][1].value = float(entity.get("length", 4.0))
 			if String(entity["id"]).begins_with("build_"):
 				spin["s"][0].visible = false
+		elif kind == "pond":
+			prop_title.text = "Pond (%d points)%s" % [entity["p"].size(), extra]
 		elif kind == "slab":
 			prop_title.text = ("Custom roof" if entity["t"] == "roof" else "Custom floor") + extra
 			spin["y"][0].visible = true
@@ -1164,6 +1197,8 @@ func property_changed(key: String, value) -> void:
 	for index in selection:
 		var entity: Dictionary = entities[index]
 		var kind := String(entity.get("k", "prop"))
+		if kind == "pond" or (key == "light_mode" and not STREET_PROPS.LIGHTS.LABELS.has(entity.get("id"))):
+			continue
 		if key == "length" and not PARTS.WALL_IDS.has(entity.get("id")):
 			continue
 		if kind == "road" and key == "s":
@@ -1174,13 +1209,16 @@ func property_changed(key: String, value) -> void:
 			continue
 		else:
 			entity[key] = minf(float(value), building_max_height(entity)) if key == "y" else value
-		if kind == "prop" and key != "length":
+		if kind == "prop" and key not in ["length", "light_mode"]:
 			apply_prop(index)
 		else:
 			rebuild_entity(index)
 
 func apply_prop(index: int) -> void:
 	var entity: Dictionary = entities[index]
+	if MAP_LAYOUT.PONDS.PLANTS.has(entity.get("id")):
+		rebuild_entity(index)
+		return
 	var nodes: Array = built[index]
 	if nodes.is_empty() or not is_instance_valid(nodes[0]):
 		return
@@ -1297,6 +1335,8 @@ func change_height(amount: float) -> void:
 		return
 	checkpoint()
 	for index in selection:
+		if entities[index].get("k") == "pond":
+			continue
 		entities[index]["y"] = clampf(float(entities[index].get("y", 0.0)) + amount, 0.0, building_max_height(entities[index]))
 		if entities[index].get("k", "prop") == "prop":
 			apply_prop(index)
@@ -1336,7 +1376,7 @@ func pick(screen: Vector2) -> int:
 			var hit = entity_bounds(index).intersects_ray(origin, direction)
 			if hit != null:
 				score = origin.distance_to(hit)
-		elif kind == "slab":
+		elif kind in ["slab", "pond"]:
 			var centre := entity_centre(entity)
 			var pivot := Vector3(centre.x, float(entity.get("y", 0.0)), centre.y)
 			var basis := Basis.from_euler(MAP_LAYOUT.piece_rotation(entity))
@@ -1445,7 +1485,7 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 	match tool:
 		"select": begin_select(mouse, event)
 		"place": place_here()
-		"wall", "road", "draw_floor", "draw_roof": add_draft_point(mouse)
+		"wall", "road", "draw_floor", "draw_roof", "draw_pond": add_draft_point(mouse)
 		"border": click_border(mouse)
 		"intersection": drop_intersection()
 
@@ -1531,7 +1571,7 @@ func begin_select(mouse: Vector2, event: InputEventMouseButton) -> void:
 	if not handle.is_empty():
 		if event.ctrl_pressed:
 			var entity: Dictionary = entities[handle[0]]
-			var minimum := 3 if entity.get("k") == "slab" else 2
+			var minimum := 3 if entity.get("k") in ["slab", "pond"] else 2
 			if entity["p"].size() > minimum:
 				var points: Array = entity["p"].duplicate(true)
 				points.remove_at(handle[1])
@@ -1584,7 +1624,7 @@ func begin_select(mouse: Vector2, event: InputEventMouseButton) -> void:
 	drag = {"kind": "move", "start": Vector2(start.x, start.z), "level": level, "orig": originals, "moved": false}
 
 func valid_slab_edit(entity: Dictionary, points: Array) -> bool:
-	if entity.get("k") != "slab":
+	if entity.get("k") not in ["slab", "pond"]:
 		return true
 	var outline := PackedVector2Array(MAP_LAYOUT.points_of({"p": points}))
 	return MAP_LAYOUT.valid_border(outline, map_half)
@@ -1622,7 +1662,7 @@ func update_drag(mouse: Vector2) -> void:
 		if entity.get("k", "prop") == "prop":
 			entity["x"] = float(original["x"]) + offset.x
 			entity["z"] = float(original["z"]) + offset.y
-			if stack_on and originals.size() == 1 and not String(entity["id"]).begins_with("build_"):
+			if stack_on and originals.size() == 1 and not String(entity["id"]).begins_with("build_") and not MAP_LAYOUT.PONDS.PLANTS.has(entity["id"]):
 				entity["y"] = surface_height(Vector2(entity["x"], entity["z"]), bodies_of(built[index]))
 			apply_prop(index)
 		else:
@@ -1652,7 +1692,7 @@ func place_here() -> void:
 
 func add_draft_point(mouse: Vector2) -> void:
 	var outline := OUTLINE_LABELS.has(tool)
-	var level := build_level if outline or tool == "wall" else 0.0
+	var level := build_level if tool in ["wall", "draw_floor", "draw_roof"] else 0.0
 	var hit = ground_point(mouse, level)
 	if hit == null:
 		return
@@ -1711,7 +1751,7 @@ func finish_draft(commit: bool, closed := false) -> void:
 		return
 	var outline := OUTLINE_LABELS.has(tool)
 	if commit and outline and not MAP_LAYOUT.valid_border(PackedVector2Array(draft), map_half):
-		set_status("A floor or roof needs 3–64 corners without crossing edges.")
+		set_status("The outline needs 3–64 corners without crossing edges.")
 		return
 	if commit and draft.size() >= 2:
 		checkpoint()
@@ -1722,6 +1762,8 @@ func finish_draft(commit: bool, closed := false) -> void:
 		if tool == "wall":
 			entity = {"k": "wall", "t": wall_style, "p": points, "closed": closed}
 			entity["y"] = minf(build_level, building_max_height(entity))
+		elif tool == "draw_pond":
+			entity = {"k": "pond", "p": points}
 		elif outline:
 			entity = {"k": "slab", "t": "roof" if tool == "draw_roof" else "floor", "p": points, "y": build_level}
 		else:

@@ -75,6 +75,14 @@ func bake_map() -> void:
 		for collider in body.get_children():
 			if collider is CollisionShape3D and collider.shape is BoxShape3D:
 				geometry.add_faces(box_faces(collider.shape.size), collider.global_transform)
+	for outline in arena.pond_outlines:
+		var triangles := Geometry2D.triangulate_polygon(outline)
+		for index in range(0, triangles.size(), 3):
+			var vertices := PackedVector3Array()
+			for j in [0, 1, 2]:
+				var point: Vector2 = outline[triangles[index + j]]
+				vertices.append(Vector3(point.x, 0, point.y))
+			geometry.add_projected_obstruction(vertices, -0.1, 30.1, false)
 	var mesh := NavigationMesh.new()
 	mesh.agent_height = 1.625
 	mesh.agent_radius = 0.5
