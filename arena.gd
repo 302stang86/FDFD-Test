@@ -6,6 +6,7 @@ const STANDING_HEIGHT := 1.5
 const CROUCH_HEIGHT := 1.0
 const STANDING_EYE := 1.35
 const CROUCH_EYE := 0.85
+const KEY_BINDINGS := preload("res://key_bindings.gd")
 const LOOK := 0.0025
 const MOBILE_LOOK := 0.0013
 const COUNTDOWN_DURATION := 3.0
@@ -134,6 +135,10 @@ var team_match := false
 var six_vs_six := false
 var timed_match := false
 var mobile_mode := false
+var gameplay_keys := KEY_BINDINGS.DEFAULTS.duplicate()
+var pointer_settings := KEY_BINDINGS.DEFAULT_POINTER.duplicate()
+var control_labels := {}
+var keyboard_hud := ""
 var time_left := TIMED_SECONDS
 var player_respawn_left := 0.0
 var player_collision_layer := 0
@@ -184,6 +189,12 @@ func bot_sight_limit(target: Vector3) -> float:
 	return CONDITIONS.sight_limit(time_of_day, weather, illuminated)
 
 func _ready() -> void:
+	for action in gameplay_keys:
+		control_labels[action] = KEY_BINDINGS.key_name(gameplay_keys[action]) if gameplay_keys[action] != KEY_NONE else ""
+	keyboard_hud = "%s/%s/%s/%s move   %s crouch   %s jump   %s door   %s fire   %s aim   %s menu" % [
+		control_labels.forward, control_labels.left, control_labels.back, control_labels.right,
+		control_labels.crouch, control_labels.jump, control_labels.door,
+		pointer_label("fire"), pointer_label("aim"), control_labels.menu]
 	time_of_day = CONDITIONS.setting(custom_layout, "time_of_day") if time_override < 0 else time_override
 	weather = CONDITIONS.setting(custom_layout, "weather") if weather_override < 0 else weather_override
 	var world := WorldEnvironment.new()
@@ -499,7 +510,7 @@ func start_match() -> void:
 	var toward_center := -Vector2(spawn.x, spawn.z)
 	player.rotation.y = atan2(-toward_center.x, -toward_center.y)
 	player.velocity = Vector3.ZERO
-	jump_held = Input.is_physical_key_pressed(KEY_SPACE)
+	jump_held = key_held("jump")
 	coyote_left = 0.0
 	jump_buffer_left = 0.0
 	camera.rotation.x = 0
@@ -549,14 +560,24 @@ func duel_spawn_points() -> Array[Vector3]:
 	var side := 1.0 if online_host else -1.0
 	return [Vector3(0.0, 0.1, side * 18.0), Vector3(0.0, 0.1, -side * 18.0)]
 
+func pointer_label(action: String) -> String:
+	var label: String = KEY_BINDINGS.POINTER_BUTTONS[pointer_settings[action]]
+	if not control_labels[action].is_empty():
+		label += "/" + control_labels[action]
+	return label
+
+func key_held(action: String) -> bool:
+	var code: int = gameplay_keys[action]
+	return code != KEY_NONE and Input.is_physical_key_pressed(code)
+
 func _unhandled_input(event: InputEvent) -> void:
 	if loss_popup.visible or mobile_mode and (event is InputEventMouseButton or event is InputEventMouseMotion):
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_M and not menu_requested.get_connections().is_empty():
+		if event.physical_keycode == gameplay_keys.menu and not menu_requested.get_connections().is_empty():
 			menu_requested.emit()
 			return
-		if event.keycode == KEY_E and outcome == "" and countdown_left <= 0.0 and player_respawn_left <= 0.0:
+		if event.physical_keycode == gameplay_keys.door and outcome == "" and countdown_left <= 0.0 and player_respawn_left <= 0.0:
 			var door := nearest_door()
 			if door != null:
 				door.toggle_door()
@@ -565,14 +586,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			update_hud()
 		if event.keycode == KEY_ENTER and outcome != "" and online_client == null:
 			start_match()
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if not mobile_mode and gameplay_keys.fire != KEY_NONE and event.physical_keycode == gameplay_keys.fire:
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and outcome.is_empty() and countdown_left <= 0.0:
+				fire_requested = true
+	if event is InputEventMouseButton and event.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		elif outcome == "" and countdown_left <= 0.0:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif event.button_index == pointer_settings.fire and outcome.is_empty() and countdown_left <= 0.0:
 			fire_requested = true
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.rotate_y(-event.relative.x * LOOK)
-		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * LOOK, -1.45, 1.45)
+		var look: Vector2 = event.relative * LOOK * float(pointer_settings.sensitivity)
+		player.rotate_y(-look.x)
+		camera.rotation.x = clampf(camera.rotation.x - look.y, -1.45, 1.45)
 
 func _physics_process(delta: float) -> void:
 	if outcome != "" or (online_client != null and opponent == null):
@@ -623,12 +649,12 @@ func _physics_process(delta: float) -> void:
 		update_hud()
 		return
 	var direction := Vector3(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+		float(key_held("right")) - float(key_held("left")),
 		0,
-		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+		float(key_held("back")) - float(key_held("forward"))
 	)
 	var was_jump_held := jump_held
-	jump_held = Input.is_physical_key_pressed(KEY_SPACE)
+	jump_held = key_held("jump")
 	if touch != null:
 		var move: Vector2 = touch.move
 		var look: Vector2 = touch.take_look_delta(delta)
@@ -666,7 +692,7 @@ func _physics_process(delta: float) -> void:
 				coyote_left = 0.0
 				jump_buffer_left = 0.0
 	player.move_and_slide()
-	var aiming := (touch.held("AIM") if touch != null else Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and reload <= 0.0
+	var aiming := (touch.held("AIM") if touch != null else (Input.is_mouse_button_pressed(pointer_settings.aim) or key_held("aim"))) and reload <= 0.0
 	var reload_progress := 1.0 - reload / float(RELOAD_TIMES[marker_id]) if reload > 0.0 else 0.0
 	marker_view.animate(delta, aiming, reload_progress, movement.length() > 0.1 and player.is_on_floor())
 	supplies.update_player_laser()
@@ -681,7 +707,7 @@ func _physics_process(delta: float) -> void:
 	bot_ai.update(delta)
 	update_hud()
 
-# Ladder climbing: W near a ladder (facing it) starts a climb; W/S move up and down, Space lets go.
+# Move toward a ladder to climb it. The jump action lets go.
 # Returns true while the player is on a ladder (normal walking and gravity are skipped).
 func update_climbing(up_input: float, jump_pressed: bool) -> bool:
 	if not player.near_ladder and not player.climbing:
@@ -720,7 +746,7 @@ func nearest_door() -> Node:
 	return best
 
 func update_crouch(delta: float) -> void:
-	if (touch.held("CROUCH") if touch != null else Input.is_physical_key_pressed(KEY_C)):
+	if (touch.held("CROUCH") if touch != null else key_held("crouch")):
 		set_crouched(true)
 	elif crouched and has_standing_room():
 		set_crouched(false)
@@ -1304,11 +1330,11 @@ func update_hud() -> void:
 	if outcome.is_empty() and player != null:
 		var hint := ""
 		if player.climbing:
-			hint = "Climbing: W up, S down, Space let go"
+			hint = "Climbing: %s up, %s down, %s let go" % [control_labels.forward, control_labels.back, control_labels.jump]
 		elif player.near_ladder:
-			hint = "Face the ladder and hold W to climb"
+			hint = "Face the ladder and hold %s to climb" % control_labels.forward
 		elif nearest_door() != null:
-			hint = "E open / close door"
+			hint = "%s open / close door" % control_labels.door
 		if player.hiding:
 			hint = ("HIDDEN   " + hint).strip_edges()
 		if not hint.is_empty():
@@ -1317,7 +1343,7 @@ func update_hud() -> void:
 	if timed_match:
 		var seconds := ceili(time_left)
 		summary = "%d:%02d   |   Hits: %d – %d" % [floori(seconds / 60.0), seconds % 60, team_hits[0], team_hits[1]]
-	var controls := "WASD move   Hold C crouch   Space jump   E door   LMB tag   RMB aim   M menu"
+	var controls := keyboard_hud
 	if mobile_mode:
 		controls = "Left stick: move    Drag right side: look"
 		touch.set_door_available(nearest_door() != null)
