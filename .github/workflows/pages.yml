@@ -35,7 +35,7 @@ jobs:
       - name: Export the game
         shell: bash
         env:
-          ROSTER_PUBLISHER_URL: ${{ vars.ROSTER_PUBLISHER_URL }}
+          ROSTER_PUBLISHER_URL: ${{ vars.ROSTER_PUBLISHER_URL || 'https://fdfd.mp1-cf8.workers.dev' }}
         run: |
           build="build-${GITHUB_SHA:0:12}"
           site="$RUNNER_TEMP/site"
