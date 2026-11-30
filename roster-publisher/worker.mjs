@@ -16,7 +16,7 @@ export default {
     };
     const reply = (message, status) => Response.json({ message }, { status, headers });
     if (request.method === "GET" && new URL(request.url).pathname === "/health") {
-      return Response.json({ message: "Field Day roster publisher is running.", revision: "account-diagnostics-v2" }, { headers });
+      return Response.json({ message: "Field Day roster publisher is running.", revision: "github-diagnostics-v3" }, { headers });
     }
     if (request.headers.get("Origin") !== origin) return reply("Origin denied.", 403);
     const route = /^\/roster\/(0|[1-9]|1[0-2])$/.exec(new URL(request.url).pathname);
@@ -60,7 +60,9 @@ export default {
         "User-Agent": "Field-Day-Roster-Publisher",
       };
       const url = `${repo}/contents/${path}`;
-      const current = await fetch(url + "?ref=main", { headers: githubHeaders });
+      const current = await fetch(url + "?ref=main", {
+        headers: { ...githubHeaders, Accept: "application/vnd.github.object+json" },
+      });
       if (!current.ok && current.status !== 404) return reply("GitHub could not read the roster slot.", 502);
       const sha = current.ok ? (await current.json()).sha : undefined;
       const result = await fetch(url, {
@@ -69,7 +71,18 @@ export default {
         body: JSON.stringify({ branch: "main", message: `Update Field Day roster slot ${slot}`, content: Buffer.from(model.buffer, model.byteOffset, model.byteLength).toString("base64"), sha }),
       });
       if (result.status === 409) return reply("The slot changed while you were publishing. Retry when ready.", 409);
-      if (!result.ok) return reply("GitHub could not save the model.", 502);
+      if (!result.ok) {
+        const error = await result.json().catch(() => ({}));
+        const detail = typeof error.message === "string" ? error.message : "";
+        if (/protected branch|repository rule|GH013/i.test(detail)) {
+          return reply("GitHub repository rules blocked the roster update to main.", 502);
+        }
+        if (result.status === 401) return reply("GitHub rejected the Worker token. Check whether it expired or was revoked.", 502);
+        if (result.status === 403 || result.status === 404) {
+          return reply("GitHub denied the roster write. Check that GITHUB_TOKEN has Contents: Read and write for 302stang86/fdfd.", 502);
+        }
+        return reply(`GitHub rejected the roster write (HTTP ${result.status}).`, 502);
+      }
       const { commit } = await result.json();
       return Response.json({ message: "Submitted to GitHub. The new build will appear after validation and deployment.", commit: commit.sha }, { status: 202, headers });
     } catch {
