@@ -353,6 +353,7 @@ func actor(point: Vector3, is_bot: bool = false, team: int = 0, skin: int = 0) -
 	add_child(body)
 	body.position = point
 	body.floor_snap_length = 0.35
+	body.collision_mask |= MAP_LAYOUT.STREET_PROPS.EDITOR_PARTS.WINDOW_BARRIER
 	return body
 
 func add_bot_part(body: CharacterBody3D, point: Vector3, dimensions: Vector3) -> void:
@@ -723,9 +724,10 @@ func update_climbing(up_input: float, jump_pressed: bool) -> bool:
 		player.climbing = false
 		player.velocity = Vector3(0, 2.0, 0) + player.global_transform.basis.z * 1.5
 		return true
-	player.velocity = Vector3(0, up_input * player.climb_speed, 0)
-	var top_y: float = player.ladder_transform.origin.y
-	if up_input > 0.0 and player.global_position.y >= top_y - 0.05:
+	var ladder_frame: Transform3D = player.ladder_transform
+	player.velocity = ladder_frame.basis.y.normalized() * up_input * player.climb_speed
+	var local_height := (ladder_frame.affine_inverse() * player.global_position).y
+	if up_input > 0.0 and local_height >= -0.05:
 		player.global_position = player.ladder_transform * player.exit_offset
 		player.velocity = Vector3.ZERO
 		player.climbing = false
@@ -769,7 +771,7 @@ func has_standing_room() -> bool:
 	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 func trace(from: Vector3, to: Vector3, excluded: RID) -> Dictionary:
-	var ray := PhysicsRayQueryParameters3D.create(from, to)
+	var ray := PhysicsRayQueryParameters3D.create(from, to, 0xffffffff ^ MAP_LAYOUT.STREET_PROPS.EDITOR_PARTS.WINDOW_BARRIER)
 	ray.exclude = [excluded]
 	return get_world_3d().direct_space_state.intersect_ray(ray)
 
