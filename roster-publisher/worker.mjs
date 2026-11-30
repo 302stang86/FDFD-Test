@@ -16,7 +16,7 @@ export default {
     };
     const reply = (message, status) => Response.json({ message }, { status, headers });
     if (request.method === "GET" && new URL(request.url).pathname === "/health") {
-      return Response.json({ message: "Field Day roster publisher is running.", revision: "github-diagnostics-v3" }, { headers });
+      return Response.json({ message: "Field Day roster publisher is running.", revision: "github-diagnostics-v4" }, { headers });
     }
     if (request.headers.get("Origin") !== origin) return reply("Origin denied.", 403);
     const route = /^\/roster\/(0|[1-9]|1[0-2])$/.exec(new URL(request.url).pathname);
@@ -56,14 +56,14 @@ export default {
       const path = slot === 5 ? "assets/models/characters/bunny_cosplay.glb.gz" : `assets/models/roster/${slot}.glb.gz`;
       const githubHeaders = {
         Accept: "application/vnd.github+json",
-        Authorization: "Bearer " + env.GITHUB_TOKEN,
+        Authorization: "Bearer " + env.GITHUB_TOKEN.trim(),
         "User-Agent": "Field-Day-Roster-Publisher",
       };
       const url = `${repo}/contents/${path}`;
       const current = await fetch(url + "?ref=main", {
-        headers: { ...githubHeaders, Accept: "application/vnd.github.object+json" },
+        headers: { Accept: "application/vnd.github.object+json", "User-Agent": githubHeaders["User-Agent"] },
       });
-      if (!current.ok && current.status !== 404) return reply("GitHub could not read the roster slot.", 502);
+      if (!current.ok && current.status !== 404) return reply(`GitHub could not read the public roster slot (HTTP ${current.status}).`, 502);
       const sha = current.ok ? (await current.json()).sha : undefined;
       const result = await fetch(url, {
         method: "PUT",
