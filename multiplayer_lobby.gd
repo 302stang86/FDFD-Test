@@ -292,7 +292,7 @@ const BROWSER_CLIENT := """
       if (!endpoint) throw new Error('Shared roster publishing is awaiting setup.');
       const { auth } = await timed(sdk, 'Could not load Firebase.');
       if (!auth.currentUser) throw new Error('Sign in with the verified roster publisher account.');
-      const token = await auth.currentUser.getIdToken();
+      const token = await auth.currentUser.getIdToken(true);
       const compressed = await new Response(
         new Blob([glb]).stream().pipeThrough(new CompressionStream('gzip'))
       ).blob();
@@ -325,6 +325,18 @@ const BROWSER_CLIENT := """
           return;
         }
         if (!auth.currentUser) throw new Error('Sign in first.');
+        if (action === 'verify_publisher_email') {
+          const user = auth.currentUser;
+          if (user.email?.toLowerCase() !== 'mp1@firedefense.com') throw new Error('Sign in with the roster publisher account.');
+          await timed(a.reload(user), 'Could not check your email verification status.');
+          if (user.emailVerified) {
+            state.status = 'Email verified. You can publish from the Character Editor.';
+          } else {
+            await timed(a.sendEmailVerification(user), 'Could not send the verification email.');
+            state.status = 'Verification email sent. Check your inbox and spam folder, then open the link.';
+          }
+          return;
+        }
         const uid = auth.currentUser.uid;
         if (action === 'leave' || action === 'logout') {
           const seat = active;
@@ -428,6 +440,7 @@ var sign_in: Button
 var register: Button
 var reset_password: Button
 var sign_out: Button
+var verify_publisher_email: Button
 var create_room: Button
 var join_room: Button
 var leave: Button
@@ -453,6 +466,7 @@ func _ready() -> void:
 	register = button("Register", sign_in_or_register.bind("register"))
 	reset_password = button("Reset password", func(): request_room("reset_password", email.text.strip_edges(), ""))
 	move_child(status, reset_password.get_index())
+	verify_publisher_email = button("Verify publisher email", request_room.bind("verify_publisher_email", "", ""))
 	sign_out = button("Sign out", request_room.bind("logout", "", ""))
 	create_room = button("Create Duel Room", create_selected_room)
 	code = field("Six-digit room code")
@@ -591,8 +605,9 @@ func update_room_ui() -> void:
 		control.visible = signed_in and not room_open
 	for control in [seats, go, leave]:
 		control.visible = signed_in and room_open
+	verify_publisher_email.visible = not room_open and account_email.to_lower() == "mp1@firedefense.com"
 	sign_out.visible = signed_in and not room_open
-	for control in [sign_in, register, reset_password, sign_out, create_room, join_room, leave]:
+	for control in [sign_in, register, reset_password, verify_publisher_email, sign_out, create_room, join_room, leave]:
 		control.disabled = busy
 	go.disabled = busy or not bool(state.get("mapReady", false)) or not state.guest or int(state.other) < 0 or state.ready
 	go.text = "Ready" if state.ready else "Go"
