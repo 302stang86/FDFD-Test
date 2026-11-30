@@ -1030,6 +1030,11 @@ func open_character_editor() -> void:
 				};
 				delete window.fdfdSaveTestBot;
 				frame.style.cssText = 'flex:1;width:100%;min-height:0;border:0;';
+				if (document.querySelector('meta[name="field-day-roster-publisher"]')?.content &&
+						window.fieldDayRooms?.read &&
+						JSON.parse(window.fieldDayRooms.read()).email.toLowerCase() === 'mp1@firedefense.com') {
+					frame.fdfdPublishOperative = (slot, glb) => window.fieldDayRooms.publishOperative(slot, glb);
+				}
 				frame.srcdoc = html;
 				dialog.append(close, frame);
 				dialog.addEventListener('close', () => {

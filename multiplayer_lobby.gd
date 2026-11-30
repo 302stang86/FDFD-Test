@@ -287,6 +287,24 @@ const BROWSER_CLIENT := """
       if (!state.connected || channel?.readyState !== 'open' || channel.bufferedAmount > 64000) return;
       try { channel.send(raw); } catch {}
     },
+    async publishOperative(slot, glb) {
+      const endpoint = document.querySelector('meta[name="field-day-roster-publisher"]')?.content;
+      if (!endpoint) throw new Error('Shared roster publishing is awaiting setup.');
+      const { auth } = await timed(sdk, 'Could not load Firebase.');
+      if (!auth.currentUser) throw new Error('Sign in with the verified roster publisher account.');
+      const token = await auth.currentUser.getIdToken();
+      const compressed = await new Response(
+        new Blob([glb]).stream().pipeThrough(new CompressionStream('gzip'))
+      ).blob();
+      if (compressed.size > 12 * 1024 * 1024) throw new Error('The compressed character exceeds 12 MiB.');
+      const response = await fetch(new URL('/roster/' + slot, endpoint), {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/gzip' },
+        body: compressed, signal: AbortSignal.timeout(120000)
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message);
+      return result.message;
+    },
     async run(action, first, second) {
       if (state.busy) return;
       state.busy = true;
