@@ -12,6 +12,7 @@ const CONDITIONS := preload("res://arena_conditions.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const DEV_ACCOUNT_EMAIL_HASH := "989a624e9f99da8294059ede331de09ab85bfacfad2544d21f22bb9e171c5d4e"
 const DEV_EDITOR_FILE := "res://dev/character_editor.html"
+const KEY_BINDINGS := preload("res://key_bindings.gd")
 const CONFIG_FILE := "user://field-day.cfg"
 const CHEAT_HASH := "97aa791eaa8aee573cd373f0c352ea67d7788d6aa00849b0eea29ba3f5fcb0e6" # SHA-256 of the cheat password
 const CHEAT_OPTIONS := {
@@ -78,12 +79,23 @@ var community_use: Button
 var community_busy := false
 var arena: Node
 var settings := ConfigFile.new()
+var gameplay_keys: Dictionary
+var pointer_settings: Dictionary
+var pointer_pickers: Dictionary = {}
+var pointer_sensitivity: HSlider
+var pointer_value: Label
+var pointer_status: Label
+var binding_buttons: Dictionary = {}
+var binding_status: Label
+var binding_action := ""
 var editor: Node3D
 var cheats_unlocked := false # lasts for this run only, the password is asked again next launch
 var cheats: Dictionary = {}
 
 func _ready() -> void:
 	settings.load(CONFIG_FILE)
+	gameplay_keys = KEY_BINDINGS.load_saved(settings)
+	pointer_settings = KEY_BINDINGS.load_pointer(settings)
 	if FileAccess.file_exists(MAP_FILE):
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(MAP_FILE))
 		if parsed is Dictionary:
@@ -150,11 +162,11 @@ func _ready() -> void:
 	drawer = menu_panel(side, Color("#18163de8"))
 	var drawer_shell := VBoxContainer.new()
 	drawer.add_child(drawer_shell)
-	var sections := ["Operative", "Marker", "Paint & Aim", "Arena", "Match Rules", "Multiplayer", "Settings"]
-	var accents := [Color("#ff4fa3"), Color("#ff7a2f"), Color("#2fd8f5"), Color("#b6f23a"), Color("#ffd23f"), Color("#54dbc4"), Color("#a798ff")]
+	var sections := ["Operative", "Marker", "Paint & Aim", "Arena", "Match Rules", "Multiplayer", "Settings", "Controls", "Mouse / Trackpad"]
+	var accents := [Color("#ff4fa3"), Color("#ff7a2f"), Color("#2fd8f5"), Color("#b6f23a"), Color("#ffd23f"), Color("#54dbc4"), Color("#a798ff"), Color("#2fd8f5"), Color("#2fd8f5")]
 	for index in range(sections.size()):
 		var section: String = sections[index]
-		if section != "Settings":
+		if section not in ["Settings", "Controls", "Mouse / Trackpad"]:
 			var tab := menu_button(navigation, section, show_drawer.bind(section), true)
 			tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			tab.add_theme_font_override("font", display_font)
@@ -240,7 +252,10 @@ func _ready() -> void:
 	mobile_button.toggled.connect(func(_active: bool):
 		save_match_setup()
 		update_menu_layout())
+	add_button("Controls", show_drawer.bind("Controls"))
 	add_button("Cheat mode", open_cheats)
+	build_key_controls(drawer_views["Controls"])
+	build_pointer_controls(drawer_views["Mouse / Trackpad"])
 
 	build_stage()
 	var dock_margin := MarginContainer.new()
@@ -279,6 +294,11 @@ func _input(event: InputEvent) -> void:
 		PAINT_BUTTON.spawn_paint_splatter(get_viewport(), event.position)
 	elif event is InputEventScreenTouch and event.pressed:
 		PAINT_BUTTON.spawn_paint_splatter(get_viewport(), event.position)
+	if active_drawer == "Controls" and event is InputEventKey and not binding_action.is_empty():
+		get_viewport().set_input_as_handled()
+		if event.pressed and not event.echo:
+			capture_binding(event.physical_keycode)
+		return
 	if active_drawer != "Operative" or outfits == null:
 		return
 	if event is InputEventKey and event.pressed and not outfits.get_popup().visible:
@@ -324,6 +344,8 @@ func update_account_button(account_email: String) -> void:
 	account_button.tooltip_text = account_email
 
 func show_drawer(section: String) -> void:
+	if not binding_action.is_empty():
+		finish_binding("")
 	active_drawer = "" if section == active_drawer else section
 	drawer.visible = not active_drawer.is_empty()
 	for key in drawer_views:
@@ -331,6 +353,125 @@ func show_drawer(section: String) -> void:
 	for key in navigation_buttons:
 		var button: Button = navigation_buttons[key]
 		button.set_pressed_no_signal(key == active_drawer)
+
+func build_key_controls(page: VBoxContainer) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	page.add_child(grid)
+	for action in KEY_BINDINGS.LABELS:
+		var button := menu_button(grid, "", begin_binding.bind(action))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.focus_exited.connect(func():
+			if binding_action == action:
+				finish_binding(""))
+		binding_buttons[action] = button
+	binding_status = Label.new()
+	binding_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(binding_status)
+	var actions := HBoxContainer.new()
+	page.add_child(actions)
+	menu_button(actions, "Restore default keys", func(): save_bindings(KEY_BINDINGS.DEFAULTS.duplicate(), "Default keys restored."))
+	menu_button(actions, "Mouse / Trackpad", show_drawer.bind("Mouse / Trackpad"))
+	finish_binding("")
+
+func begin_binding(action: String) -> void:
+	binding_buttons[action].grab_focus()
+	finish_binding("")
+	binding_action = action
+	binding_buttons[action].text = "%s  ·  Press a key" % KEY_BINDINGS.LABELS[action]
+	binding_status.text = "Esc cancels. Backspace clears this key." if KEY_BINDINGS.optional(action) else "Esc cancels."
+
+func finish_binding(message: String) -> void:
+	binding_action = ""
+	for action in binding_buttons:
+		var code: int = gameplay_keys[action]
+		var name := "Mouse only" if code == KEY_NONE else KEY_BINDINGS.key_name(code)
+		binding_buttons[action].text = "%s  ·  %s" % [KEY_BINDINGS.LABELS[action], name]
+	binding_status.text = message if not message.is_empty() else "Select an action to change its key."
+
+func capture_binding(code: int) -> void:
+	if code == KEY_ESCAPE:
+		finish_binding("")
+		return
+	if code == KEY_BACKSPACE and KEY_BINDINGS.optional(binding_action):
+		code = KEY_NONE
+	elif not KEY_BINDINGS.allowed(code):
+		binding_status.text = "Choose another key. Esc cancels."
+		return
+	var keys := gameplay_keys.duplicate()
+	var other = keys.find_key(code) if code != KEY_NONE else null
+	var message := "%s updated." % KEY_BINDINGS.LABELS[binding_action]
+	if other != null and other != binding_action:
+		if keys[binding_action] == KEY_NONE and not KEY_BINDINGS.optional(other):
+			binding_status.text = "%s uses that key. Choose another key." % KEY_BINDINGS.LABELS[other]
+			return
+		keys[other] = keys[binding_action]
+		message = "Swapped %s and %s." % [KEY_BINDINGS.LABELS[binding_action], KEY_BINDINGS.LABELS[other]]
+	keys[binding_action] = code
+	save_bindings(keys, message)
+
+func save_bindings(keys: Dictionary, message: String) -> void:
+	settings.set_value("controls", "keys", keys)
+	if settings.save(CONFIG_FILE) == OK:
+		gameplay_keys = keys
+		finish_binding(message)
+	else:
+		settings.set_value("controls", "keys", gameplay_keys)
+		finish_binding("Could not save key bindings.")
+
+func build_pointer_controls(page: VBoxContainer) -> void:
+	pointer_value = heading(page, "", 16, Color.WHITE)
+	pointer_sensitivity = HSlider.new()
+	pointer_sensitivity.min_value = 0.25
+	pointer_sensitivity.max_value = 3.0
+	pointer_sensitivity.step = 0.05
+	page.add_child(pointer_sensitivity)
+	pointer_sensitivity.value_changed.connect(func(value: float):
+		var updated := pointer_settings.duplicate()
+		updated.sensitivity = value
+		save_pointer_settings(updated))
+	for action in ["fire", "aim"]:
+		heading(page, KEY_BINDINGS.LABELS[action], 16, Color.WHITE)
+		var option := OptionButton.new()
+		for button in KEY_BINDINGS.POINTER_BUTTONS:
+			option.add_item(KEY_BINDINGS.POINTER_BUTTONS[button], button)
+		page.add_child(option)
+		pointer_pickers[action] = option
+		option.item_selected.connect(change_pointer_button.bind(action))
+	pointer_status = heading(page, "", 15, Color.WHITE)
+	pointer_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var actions := HBoxContainer.new()
+	page.add_child(actions)
+	menu_button(actions, "Back to keys", show_drawer.bind("Controls"))
+	menu_button(actions, "Restore mouse defaults", func(): save_pointer_settings(KEY_BINDINGS.DEFAULT_POINTER.duplicate()))
+	refresh_pointer_controls()
+
+func change_pointer_button(index: int, action: String) -> void:
+	var updated := pointer_settings.duplicate()
+	var other := "aim" if action == "fire" else "fire"
+	var button: int = pointer_pickers[action].get_item_id(index)
+	if updated[other] == button:
+		updated[other] = updated[action]
+	updated[action] = button
+	save_pointer_settings(updated)
+
+func refresh_pointer_controls() -> void:
+	pointer_sensitivity.set_value_no_signal(pointer_settings.sensitivity)
+	pointer_value.text = "Look sensitivity  ·  %d%%" % roundi(pointer_settings.sensitivity * 100.0)
+	for action in pointer_pickers:
+		var option: OptionButton = pointer_pickers[action]
+		option.select(option.get_item_index(pointer_settings[action]))
+
+func save_pointer_settings(updated: Dictionary) -> void:
+	settings.set_value("controls", "pointer", updated)
+	if settings.save(CONFIG_FILE) == OK:
+		pointer_settings = updated
+		pointer_status.text = ""
+	else:
+		settings.set_value("controls", "pointer", pointer_settings)
+		pointer_status.text = "Could not save mouse settings."
+	refresh_pointer_controls()
 
 func update_summary() -> void:
 	if summary != null and maps.selected >= 0:
@@ -722,7 +863,7 @@ func rotate_showcase(event: InputEvent) -> void:
 		stage.accept_event()
 
 func show_help() -> void:
-	show_info("How to play", "Click the arena to capture the mouse and start the countdown.\n\nMove with WASD, hold C to crouch, and press Space to jump. Walk toward a ladder with W to climb, use W/S to move on it, and press Space to let go. Press E to use a nearby door.\n\nLeft-click to fire and hold right-click to steady the marker. Your marker reloads automatically when empty. Tag every opponent to win. In team matches, teammates have teal diamonds. Timed matches count hits without elimination.\n\nFor mobile, turn on Mobile controls in Settings and rotate to landscape. Move with the left stick and drag the right side to look. Hold either FIRE button to keep firing through automatic reloads. DOOR appears when you can open or close a nearby door.\n\nEsc releases the mouse. M opens the menu.")
+	show_info("How to play", "Click the arena to capture the mouse and start the countdown.\n\nSee Settings → Controls for movement, jump, crouch, door, and menu keys. Walk toward a ladder to climb, use forward and back to move on it, and press jump to let go.\n\nThe default mouse controls are left-click to fire and right-click to aim. Change them under Controls → Mouse / Trackpad, or assign keyboard alternatives in Controls. Your marker reloads automatically when empty. Tag every opponent to win. In team matches, teammates have teal diamonds. Timed matches count hits without elimination.\n\nFor mobile, turn on Mobile controls in Settings and rotate to landscape. Move with the left stick and drag the right side to look. Hold either FIRE button to keep firing through automatic reloads. DOOR appears when you can open or close a nearby door.\n\nEsc releases the mouse.")
 
 func show_info(title: String, body: String) -> void:
 	var dialog := AcceptDialog.new()
@@ -823,6 +964,8 @@ func reload_game() -> void:
 
 func play_match(replacement: DEV_BOT = null) -> void:
 	arena = ARENA.instantiate()
+	arena.gameplay_keys = gameplay_keys
+	arena.pointer_settings = pointer_settings
 	arena.dev_bot = replacement
 	apply_aim_settings()
 	arena.marker_id = markers.selected
@@ -852,6 +995,8 @@ func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary) -
 		show_info("Online duel", "This published arena could not be loaded.")
 		return
 	arena = ARENA.instantiate()
+	arena.gameplay_keys = gameplay_keys
+	arena.pointer_settings = pointer_settings
 	apply_aim_settings()
 	arena.online_client = JavaScriptBridge.get_interface("fieldDayRooms")
 	arena.online_host = host
@@ -1218,6 +1363,8 @@ func close_editor() -> void:
 func test_layout(layout: Dictionary) -> void:
 	remove_child(editor)
 	arena = ARENA.instantiate()
+	arena.gameplay_keys = gameplay_keys
+	arena.pointer_settings = pointer_settings
 	apply_aim_settings()
 	arena.marker_id = markers.selected
 	arena.outfit_color = Color(ROSTER.profile(outfits.selected)[1])
