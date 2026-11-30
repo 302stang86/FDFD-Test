@@ -4,7 +4,8 @@ const PICKUP := preload("res://supply_pickup.gd")
 const LASER := preload("res://pickup_laser.gd")
 const POINT_COUNT := 20
 const FIRST_DROP := 10.0
-const DROP_INTERVAL := 5.0
+const DROP_INTERVAL := 10.0
+const MIN_DROP_SPACING := 2.0
 const CLOAK_SECONDS := 30.0
 
 var arena: Node3D
@@ -100,20 +101,6 @@ func actor_rids(bodies: Array[CharacterBody3D]) -> Array[RID]:
 func update_drops(delta: float) -> void:
 	notice_left = maxf(0.0, notice_left - delta)
 	var authoritative: bool = arena.online_client == null or arena.online_host
-	if authoritative and not points.is_empty():
-		next_drop -= delta
-		if next_drop <= 0.0001:
-			next_drop += DROP_INTERVAL
-			var point := randi_range(0, points.size() - 1)
-			if point == last_point and points.size() > 1:
-				point = (point + randi_range(1, points.size() - 1)) % points.size()
-			last_point = point
-			serial += 1
-			var item := next_item()
-			var origin := points[point]
-			spawn(serial, item, origin)
-			if arena.online_client != null:
-				arena.online_client.send(JSON.stringify({"d": [serial, item, origin.x, origin.y, origin.z]}))
 	var bodies := actors()
 	var excluded := actor_rids(bodies)
 	var space := arena.get_world_3d().direct_space_state as PhysicsDirectSpaceState3D
@@ -128,8 +115,41 @@ func update_drops(delta: float) -> void:
 				collect(id, collector)
 				if arena.online_client != null:
 					arena.online_client.send(JSON.stringify({"g": [id, 0 if collector == arena.player else 1]}))
+	if authoritative and not points.is_empty():
+		schedule_drop(delta)
 	for body in bodies:
 		tick_effects(body, delta)
+
+func schedule_drop(delta: float) -> void:
+	next_drop -= delta
+	if next_drop > 0.0001:
+		return
+	next_drop = DROP_INTERVAL
+	var available: Array[int] = []
+	for index in points.size():
+		if not location_occupied(points[index]):
+			available.append(index)
+	if available.is_empty():
+		return
+	if available.size() > 1:
+		available.erase(last_point)
+	last_point = available.pick_random()
+	serial += 1
+	var item := next_item()
+	var origin := points[last_point]
+	spawn(serial, item, origin)
+	if arena.online_client != null:
+		arena.online_client.send(JSON.stringify({"d": [serial, item, origin.x, origin.y, origin.z]}))
+
+func location_occupied(origin: Vector3) -> bool:
+	var location := Vector2(origin.x, origin.z)
+	var spacing_squared := MIN_DROP_SPACING * MIN_DROP_SPACING
+	for pickup: PICKUP in drops.values():
+		var start := Vector2(pickup.spawn_origin.x, pickup.spawn_origin.z)
+		var current := Vector2(pickup.position.x, pickup.position.z)
+		if location.distance_squared_to(start) < spacing_squared or location.distance_squared_to(current) < spacing_squared:
+			return true
+	return false
 
 func next_item() -> int:
 	if item_pool.is_empty():
