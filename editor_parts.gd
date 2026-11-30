@@ -1,16 +1,35 @@
 extends RefCounted
 
+const LEAF_BARRIER := 1 << 17
+const LADDER := preload("res://ladder.gd")
+const STORY_HEIGHT := 2.5
+const STORY_COUNT := 4
+const WINDOW_BARRIER := 1 << 19
+const WALL_IDS := ["build_wall", "build_doorway", "build_window", "build_collapsed"]
+
+const FURNITURE := {
+	"old_sofa": "Torn sofa", "old_chair": "Worn armchair", "old_table": "Broken dining table",
+	"old_dining_chair": "Damaged dining chair", "old_bed": "Damaged bed frame",
+	"old_dresser": "Dresser with missing drawers", "old_bookshelf": "Leaning bookshelf",
+	"old_cabinet": "Dented kitchen cabinet",
+}
 const LABELS := {
 	"grass_tile": "Grass patch (4 × 4 m)", "dirt_tile": "Dirt patch (4 × 4 m)",
 	"rubble_tile": "Rubble patch (4 × 4 m)",
 	"tree_sapling": "Small sapling", "tree_birch": "Birch", "tree_maple": "Maple",
 	"tree_pine": "Tall pine", "tree_oak": "Large oak",
 	"build_wall": "Wall (4 m)", "build_doorway": "Open doorway wall (4 m)",
+	"build_window": "Open window wall", "build_collapsed": "Partially collapsed brick wall",
+	"build_straight_stairs": "Straight stairs (one story)", "build_l_stairs": "L-shaped stairs (one story)",
+	"build_ramp": "Ramp (one story)",
 	"build_floor": "Floor panel (4 × 4 m)", "build_roof": "Flat roof panel (4 × 4 m)",
 }
 
-static func build(id: String) -> Node3D:
+static func build(id: String, width := 4.0) -> Node3D:
 	var root := StaticBody3D.new()
+	if FURNITURE.has(id):
+		build_furniture(root, id)
+		return root
 	match id:
 		"grass_tile", "dirt_tile", "rubble_tile":
 			var palette := Color("#627544") if id == "grass_tile" else (Color("#8c6a4e") if id == "dirt_tile" else Color("#666970"))
@@ -21,17 +40,28 @@ static func build(id: String) -> Node3D:
 				var height := 0.08 if id == "rubble_tile" else 0.016
 				block(root, Vector3(x, 0.037, z), Vector3(0.14 + index % 4 * 0.045, height, 0.12 + index % 3 * 0.05), palette.lightened(index % 3 * 0.075), false)
 		"build_wall":
-			block(root, Vector3(0, 1.25, 0), Vector3(4, 2.5, 0.24), Color("#947a66"), true)
-		"build_doorway":
-			for side in [-1, 1]:
-				block(root, Vector3(side * 1.37, 1.05, 0), Vector3(1.26, 2.1, 0.24), Color("#947a66"), true)
-			block(root, Vector3(0, 2.3, 0), Vector3(4, 0.4, 0.24), Color("#947a66"), true)
+			block(root, Vector3(0, STORY_HEIGHT / 2, 0), Vector3(width, STORY_HEIGHT, 0.24), Color("#947a66"), true)
+		"build_doorway", "build_window":
+			build_open_wall(root, id, width)
+		"build_collapsed":
+			build_collapsed_wall(root, width)
+		"build_straight_stairs":
+			build_flight(root, Vector3.ZERO, Vector3(0, STORY_HEIGHT, -5.0), 14)
+		"build_l_stairs":
+			var half := STORY_HEIGHT / 2
+			build_flight(root, Vector3.ZERO, Vector3(0, half, -2.8), 7)
+			block(root, Vector3(0, half - 0.09, -3.5), Vector3(1.4, 0.18, 1.4), Color("#847a6d"), true)
+			build_flight(root, Vector3(0.7, half, -3.5), Vector3(3.5, STORY_HEIGHT, -3.5), 7)
+		"build_ramp":
+			build_flight(root, Vector3.ZERO, Vector3(0, STORY_HEIGHT, -5.0), 0)
 		"build_floor":
 			block(root, Vector3(0, 0.09, 0), Vector3(4, 0.18, 4), Color("#847a6d"), true)
 		"build_roof":
 			block(root, Vector3(0, 0.12, 0), Vector3(4, 0.24, 4), Color("#515c65"), true)
+		"tree_oak":
+			build_oak(root)
 		_:
-			var size := {"tree_sapling": 1.5, "tree_birch": 2.8, "tree_maple": 3.4, "tree_pine": 4.6, "tree_oak": 5.4}
+			var size := {"tree_sapling": 2.5, "tree_birch": 4.5, "tree_maple": 6.0, "tree_pine": 8.0, "tree_oak": 10.0}
 			var h := float(size[id])
 			var trunk := Color("#a6a195") if id == "tree_birch" else Color("#674e38")
 			var leaf := Color("#63804a") if id != "tree_maple" else Color("#a36137")
@@ -80,3 +110,162 @@ static func display(root: Node3D, mesh: Mesh, point: Vector3, color: Color) -> v
 	surface.roughness = 0.92
 	piece.material_override = surface
 	root.add_child(piece)
+
+static func build_open_wall(root: StaticBody3D, id: String, width: float) -> void:
+	var is_window := id == "build_window"
+	var opening := minf(width * 0.64, 1.65 if is_window else 1.48)
+	var sill := 0.95 if is_window else 0.0
+	var head := 1.95 if is_window else 2.10
+	var side := (width - opening) / 2.0
+	var color := Color("#947a66")
+	for sign_value in [-1.0, 1.0]:
+		block(root, Vector3(sign_value * (width - side) / 2.0, STORY_HEIGHT / 2, 0), Vector3(side, STORY_HEIGHT, 0.24), color, true)
+	block(root, Vector3(0, (STORY_HEIGHT + head) / 2, 0), Vector3(opening, STORY_HEIGHT - head, 0.24), color, true)
+	if is_window:
+		block(root, Vector3(0, sill / 2, 0), Vector3(opening, sill, 0.24), color, true)
+		var barrier := StaticBody3D.new()
+		barrier.collision_layer = WINDOW_BARRIER
+		barrier.collision_mask = 0
+		barrier.position.y = (sill + head) / 2
+		add_box_shape(barrier, Vector3(opening + 0.02, head - sill + 0.02, 0.24))
+		root.add_child(barrier)
+
+static func build_collapsed_wall(root: StaticBody3D, width: float) -> void:
+	const ROWS := 13
+	const EDGE := [0.85, 0.87, 0.80, 0.83, 0.76, 0.71, 0.78, 0.68, 0.65, 0.59, 0.67, 0.56, 0.60]
+	var brick := Color("#77503c")
+	var row_height := STORY_HEIGHT / ROWS
+	var left := -width / 2.0
+	for row in ROWS:
+		var span: float = width * EDGE[row]
+		var y := (row + 0.5) * row_height
+		block(root, Vector3(left + span / 2.0, y, 0), Vector3(span, row_height, 0.21), Color("#74665a"), true)
+		var start := left
+		var brick_width := maxf(0.42, span / 14.0)
+		var count := ceili(span / brick_width) + 1
+		for column in count:
+			var end := minf(left + span, start + brick_width * (0.5 if column == 0 and row % 2 == 1 else 1.0))
+			if end - start <= 0.014:
+				break
+			var color := brick.lightened(float((row * 7 + column * 3) % 6) * 0.035)
+			block(root, Vector3((start + end) / 2.0, y, 0), Vector3(end - start - 0.012, row_height - 0.012, 0.24), color, false)
+			start = end
+
+static func add_box_shape(body: StaticBody3D, size: Vector3) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+
+static func build_flight(root: StaticBody3D, from: Vector3, to: Vector3, steps: int) -> void:
+	var run := Vector3(to.x - from.x, 0, to.z - from.z)
+	var direction := run.normalized()
+	var slope := to - from
+	var flight := StaticBody3D.new()
+	var width := 1.4
+	var along := slope.normalized()
+	var across := Vector3.UP.cross(along).normalized()
+	flight.basis = Basis(across, along.cross(across), along)
+	flight.position = (from + to) / 2.0 - flight.basis.y * 0.09
+	var dimensions := Vector3(width, 0.18, slope.length())
+	block(flight, Vector3.ZERO, dimensions, Color("#79736c"), true)
+	root.add_child(flight)
+	for step_index in steps:
+		var step_depth := run.length() / steps
+		var height := slope.y / steps
+		var step := Node3D.new()
+		step.rotation.y = atan2(direction.x, direction.z)
+		step.position = from + direction * ((step_index + 0.5) * step_depth)
+		var tread := BoxMesh.new()
+		tread.size = Vector3(width, height + 0.05, step_depth)
+		display(step, tread, Vector3(0, (step_index + 0.5) * height, 0), Color("#968674"))
+		root.add_child(step)
+
+static func build_oak(root: StaticBody3D) -> void:
+	var bark := Color("#695140")
+	var leaf := Color("#456635")
+	var deck := 6.25
+	block(root, Vector3(0, 3.25, 0), Vector3(0.76, 6.5, 0.78), bark, true)
+	block(root, Vector3(0.45, deck - 0.14, -0.42), Vector3(3.45, 0.28, 2.8), bark, true)
+	var ladder := LADDER.new()
+	ladder.position = Vector3(0.63, deck, 1.04)
+	var zone := CollisionShape3D.new()
+	var reach := BoxShape3D.new()
+	reach.size = Vector3(0.85, deck + 0.3, 0.75)
+	zone.shape = reach
+	zone.position = Vector3(0, -deck / 2 + 0.05, 0.16)
+	ladder.add_child(zone)
+	root.add_child(ladder)
+	for side in [-0.23, 0.23]:
+		block(root, Vector3(0.63 + side, deck / 2, 0.91), Vector3(0.055, deck, 0.055), bark.darkened(0.24), false)
+	for i in 20:
+		block(root, Vector3(0.63, 0.24 + i * 0.30, 0.91), Vector3(0.46, 0.045, 0.055), bark.darkened(0.1), false)
+	var foliage := StaticBody3D.new()
+	foliage.collision_layer = LEAF_BARRIER
+	foliage.collision_mask = 0
+	root.add_child(foliage)
+	for crown in [
+		Vector3(0, 8, 0), Vector3(-2.0, 7.35, -0.8),
+		Vector3(1.9, 7.55, 0.7), Vector3(0.65, 7.7, -1.55),
+		Vector3(-0.4, 7.42, 1.55), Vector3(0, 8.45, -0.2),
+	]:
+		var sphere := SphereMesh.new()
+		sphere.radius = 1.83
+		sphere.height = 3.1
+		sphere.radial_segments = 12
+		sphere.rings = 7
+		display(foliage, sphere, crown, leaf.lightened(absf(crown.x) * 0.052))
+		var shape := sphere.create_trimesh_shape()
+		shape.backface_collision = true
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		collider.position = crown
+		foliage.add_child(collider)
+
+static func build_furniture(root: StaticBody3D, id: String) -> void:
+	var wood := Color("#625044")
+	var fabric := Color("#6e574e")
+	var dark := Color("#372d29")
+	match id:
+		"old_sofa", "old_chair":
+			var width := 2.15 if id == "old_sofa" else 0.91
+			block(root, Vector3(0, 0.29, 0), Vector3(width, 0.43, 0.84), dark, true)
+			block(root, Vector3(0, 0.7, 0.31), Vector3(width - 0.11, 0.65, 0.21), fabric, true)
+			for side in [-1.0, 1.0]:
+				block(root, Vector3(side * (width / 2 - 0.09), 0.54, -0.01), Vector3(0.16, 0.34, 0.8), fabric, true)
+			block(root, Vector3(-0.08, 0.54, -0.12), Vector3(width * 0.68, 0.13, 0.51), fabric.lightened(0.13), true)
+			block(root, Vector3(width * 0.29, 0.505, -0.10), Vector3(0.18, 0.06, 0.22), Color("#a18b61"), false)
+		"old_table", "old_dining_chair":
+			var table := id == "old_table"
+			var width := 1.62 if table else 0.49
+			var depth := 0.82 if table else 0.48
+			var head := 0.74 if table else 0.45
+			block(root, Vector3(0, head, 0), Vector3(width, 0.09, depth), wood, true)
+			for sign_value in [-1, 1]:
+				block(root, Vector3(-width * 0.38, head / 2, sign_value * depth * 0.38), Vector3(0.08, head, 0.08), dark, true)
+			block(root, Vector3(width * 0.38, head / 2, depth * 0.38), Vector3(0.08, head, 0.08), dark, true)
+			if not table:
+				block(root, Vector3(0, 0.69, 0.21), Vector3(0.41, 0.39, 0.08), wood, true)
+		"old_bed":
+			block(root, Vector3(0, 0.20, 0), Vector3(1.4, 0.27, 2.05), wood, true)
+			block(root, Vector3(0, 0.58, 0.96), Vector3(1.41, 0.88, 0.11), dark, true)
+			block(root, Vector3(-0.2, 0.38, -0.08), Vector3(0.94, 0.16, 1.64), Color("#8b8170"), true)
+			block(root, Vector3(-0.16, 0.468, 0.12), Vector3(0.43, 0.018, 0.28), fabric, false)
+		_:
+			var h := 1.75 if id == "old_bookshelf" else 0.89
+			var width := 0.89 if id == "old_bookshelf" else 1.1
+			var body := Node3D.new()
+			if id == "old_bookshelf":
+				body.rotation.z = 0.07
+			var furnishing := StaticBody3D.new()
+			body.add_child(furnishing)
+			root.add_child(body)
+			block(furnishing, Vector3(0, h / 2, 0.22), Vector3(width, h, 0.08), dark, true)
+			for side in [-1.0, 1.0]:
+				block(furnishing, Vector3(side * width / 2, h / 2, 0), Vector3(0.10, h, 0.48), wood, true)
+			for i in [0, 1, 3]:
+				block(furnishing, Vector3(0, 0.04 + (h - 0.08) * i / 3.0, 0), Vector3(width, 0.07, 0.47), wood, true)
+			if id != "old_bookshelf":
+				block(furnishing, Vector3(0, 0.24, -0.28), Vector3(width - 0.12, 0.27, 0.18), wood.lightened(0.12), true)
+				block(furnishing, Vector3(0, 0.28, -0.39), Vector3(0.23, 0.032, 0.07), dark, false)

@@ -76,9 +76,17 @@ const LABELS := {
 	"chain_link_fence": ["Chain-link fence", "CL"],
 }
 
+const LIGHTS := preload("res://map_lights.gd")
+const PONDS := preload("res://map_ponds.gd")
 const EFFECT_PROPS := preload("res://effect_props.gd")
 
 static func label_of(id: String) -> Array:
+	if LIGHTS.LABELS.has(id):
+		return LIGHTS.LABELS[id]
+	if EDITOR_PARTS.FURNITURE.has(id):
+		return [EDITOR_PARTS.FURNITURE[id], "FU"]
+	if PONDS.PLANTS.has(id):
+		return [PONDS.PLANTS[id], "SH"]
 	if EFFECT_PROPS.LABELS.has(id):
 		return EFFECT_PROPS.LABELS[id]
 	if EDITOR_PARTS.LABELS.has(id):
@@ -90,7 +98,7 @@ static func label_of(id: String) -> Array:
 	return ENTER[id]["label"]
 
 static func catalog() -> Array:
-	return LABELS.keys() + CLIMB.keys() + ENTER.keys() + EFFECT_PROPS.LABELS.keys()
+	return LABELS.keys() + CLIMB.keys() + ENTER.keys() + EFFECT_PROPS.LABELS.keys() + LIGHTS.LABELS.keys() + PONDS.PLANTS.keys() + EDITOR_PARTS.FURNITURE.keys()
 
 # Climbable props (ladder up to a standable top). parts: [kind, centre, size]; "cyl" size is (radius, height, radius).
 # ladder: face point (x, z) the ladder is on, outward normal (x, z), and the top height.
@@ -176,17 +184,31 @@ func scene_for(name: String) -> PackedScene:
 
 # Places one prop under `arena` and returns its root node. `height` lifts it off the ground (stacking)
 # and `scl` scales it uniformly.
-func place(arena: Node3D, name: String, at: Vector2, yaw: float, height: float = 0.0, scl: float = 1.0, preview_only := false) -> Node3D:
+func place(arena: Node3D, name: String, at: Vector2, yaw: float, height: float = 0.0, scl: float = 1.0, preview_only := false, width := 4.0) -> Node3D:
 	var node: Node3D
-	if EFFECT_PROPS.LABELS.has(name):
+	if LIGHTS.LABELS.has(name):
+		var fixture := LIGHTS.new()
+		fixture.build(name, preview_only)
+		fixture.position = Vector3(at.x, height, at.y)
+		fixture.rotation.y = yaw
+		fixture.set_daylight(int(arena.get_meta("daylight", 0)))
+		arena.add_child(fixture)
+		node = fixture
+	elif PONDS.PLANTS.has(name):
+		node = PONDS.planted(name, Transform3D.IDENTITY, [])
+		node.position = Vector3(at.x, height, at.y)
+		node.rotation.y = yaw
+		node.set_meta("keep_radius", 0.0)
+		arena.add_child(node)
+	elif EFFECT_PROPS.LABELS.has(name):
 		var effect := EFFECT_PROPS.new()
 		effect.position = Vector3(at.x, height, at.y)
 		effect.rotation.y = yaw
 		effect.build(name, preview_only)
 		arena.add_child(effect)
 		node = effect
-	elif EDITOR_PARTS.LABELS.has(name):
-		node = EDITOR_PARTS.build(name)
+	elif EDITOR_PARTS.LABELS.has(name) or EDITOR_PARTS.FURNITURE.has(name):
+		node = EDITOR_PARTS.build(name, width)
 		node.position = Vector3(at.x, 0.0, at.y)
 		node.rotation.y = yaw
 		arena.add_child(node)
@@ -282,7 +304,9 @@ func place_climbable(arena: Node3D, name: String, at: Vector2, yaw: float) -> No
 		collider.position = part[1]
 		body.add_child(collider)
 		reach = maxf(reach, Vector2(part[1].x, part[1].z).length() + maxf(size.x, size.z))
-	body.add_child(scene.instantiate())
+	var model := scene.instantiate()
+	body.add_child(model)
+	trim_ladder_mesh(model, float(data["top"]))
 	# the ladder zone sits at the top of the ladder: local +Z points away from the prop
 	var ladder := Area3D.new()
 	ladder.set_script(LADDER_SCRIPT)
@@ -350,3 +374,23 @@ func place_enterable(arena: Node3D, name: String, at: Vector2, yaw: float) -> No
 	arena.add_child(root)
 	mark_keep_out(root, data["radius"])
 	return root
+
+# The bundled GLBs share a ladder material. Clip that surface at the deck
+# while keeping the rest of each prop and its existing climb exit intact.
+func trim_ladder_mesh(model: Node, top: float) -> void:
+	var meshes := model.find_children("*", "MeshInstance3D", true, false)
+	if model is MeshInstance3D:
+		meshes.push_front(model)
+	for node in meshes:
+		var model_mesh := node as MeshInstance3D
+		if model_mesh.mesh == null:
+			continue
+		for index in model_mesh.mesh.get_surface_count():
+			var material := model_mesh.mesh.surface_get_material(index) as StandardMaterial3D
+			if material == null or material.resource_name != "ladder_steel":
+				continue
+			var trimmed := ShaderMaterial.new()
+			trimmed.shader = preload("res://ladder_trim.gdshader")
+			trimmed.set_shader_parameter("top_height", top)
+			trimmed.set_shader_parameter("steel", material.albedo_color)
+			model_mesh.set_surface_override_material(index, trimmed)

@@ -9,6 +9,8 @@ extends RefCounted
 
 const STREET_PROPS := preload("res://street_props.gd")
 
+const PONDS := STREET_PROPS.PONDS
+const PARTS := STREET_PROPS.EDITOR_PARTS
 const WALLS := {
 	"brick_low": {"label": "Low brick wall", "h": 1.1, "t": 0.35, "color": "#8a4f3e", "cap": "#9a9a95"},
 	"brick_tall": {"label": "Tall brick wall", "h": 3.0, "t": 0.35, "color": "#7e4a3a", "cap": "#8d8e8a"},
@@ -18,6 +20,10 @@ const WALLS := {
 	"wood_fence": {"label": "Wood fence", "h": 1.9, "t": 0.15, "color": "#8a6a50", "cap": "#6e533d"},
 	"hedge": {"label": "Hedge", "h": 1.1, "t": 0.8, "color": "#3b6b34", "cap": "#2f5a2b"},
 	"jersey": {"label": "Jersey barriers", "h": 0.85, "t": 0.6, "color": "#a9a8a2", "cap": "#a9a8a2", "model": true},
+	"build_wall": {"label": "Building wall", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
+	"build_doorway": {"label": "Building doorway", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
+	"build_window": {"label": "Window wall (paint passes)", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
+	"build_collapsed": {"label": "Partially collapsed brick", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
 }
 const ROADS := {
 	"asphalt": {"label": "Asphalt road", "color": "#3a3d40", "line": "#d9b84a", "side": "#8e8e88"},
@@ -103,22 +109,99 @@ func build_entity(parent: Node3D, entity: Dictionary, all: Array, index: int) ->
 	match String(entity.get("k", "prop")):
 		"prop":
 			var props := STREET_PROPS.new()
-			props.place(parent, String(entity.get("id", "crate")), Vector2(entity.get("x", 0.0), entity.get("z", 0.0)),
-				deg_to_rad(float(entity.get("r", 0.0))), float(entity.get("y", 0.0)), float(entity.get("s", 1.0)))
+			var id := String(entity.get("id", "crate"))
+			if PONDS.PLANTS.has(id):
+				var basis := Basis.from_euler(piece_rotation(entity)).scaled(Vector3.ONE * float(entity.get("s", 1.0)))
+				var transform := Transform3D(basis, Vector3(entity["x"], entity["y"], entity["z"]))
+				var plants := PONDS.planted(id, transform, all)
+				plants.transform = transform
+				parent.add_child(plants)
+				return [plants]
+			var prop := props.place(parent, id, Vector2(entity.get("x", 0.0), entity.get("z", 0.0)),
+				deg_to_rad(float(entity.get("r", 0.0))), float(entity.get("y", 0.0)), float(entity.get("s", 1.0)), false, float(entity.get("length", 4.0)))
+			if prop != null:
+				prop.rotation = piece_rotation(entity)
+				if prop is STREET_PROPS.LIGHTS:
+					prop.mode = int(entity.get("light_mode", 0))
+					prop.set_daylight(int(parent.get_meta("daylight", 0)))
 		"wall":
 			build_wall(parent, entity)
 		"road":
 			build_road(parent, entity, all, index)
+		"slab":
+			build_slab(parent, entity)
+		"pond":
+			parent.add_child(PONDS.build(PONDS.outline(entity)))
 	var nodes := []
 	for child_index in range(before, parent.get_child_count()):
 		nodes.append(parent.get_child(child_index))
+	if entity.get("k") not in ["prop", "pond"] and not piece_rotation(entity).is_zero_approx() and not nodes.is_empty():
+		var origin := Vector2.ZERO
+		var points := points_of(entity)
+		for point in points:
+			origin += point
+		origin /= float(points.size())
+		var pivot := Node3D.new()
+		pivot.position = Vector3(origin.x, float(entity.get("y", 0.0)), origin.y)
+		pivot.rotation = piece_rotation(entity)
+		parent.add_child(pivot)
+		for node in nodes:
+			node.reparent(pivot, false)
+			node.position -= pivot.position
+		return [pivot]
 	return nodes
+
+static func piece_rotation(entity: Dictionary) -> Vector3:
+	return Vector3(deg_to_rad(float(entity.get("pitch", 0.0))), deg_to_rad(float(entity.get("r", 0.0))),
+		deg_to_rad(float(entity.get("roll", 0.0))))
 
 static func points_of(entity: Dictionary) -> Array[Vector2]:
 	var out: Array[Vector2] = []
 	for point in entity.get("p", []):
 		out.append(Vector2(point[0], point[1]))
 	return out
+
+func build_slab(parent: Node3D, entity: Dictionary) -> void:
+	var points := PackedVector2Array(points_of(entity))
+	var triangles := Geometry2D.triangulate_polygon(points)
+	if triangles.is_empty():
+		return
+	var level := maxf(0.015, float(entity.get("y", 0.0)))
+	var thickness := Vector3.UP * 0.18
+	var body := StaticBody3D.new()
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in range(0, triangles.size(), 3):
+		var corners := PackedVector3Array()
+		for j in [0, 1, 2]:
+			var p := points[triangles[index + j]]
+			corners.append(Vector3(p.x, level, p.y))
+		var hull := corners.duplicate()
+		for vertex in corners:
+			surface.add_vertex(vertex)
+			hull.append(vertex - thickness)
+		for j in [2, 1, 0]:
+			surface.add_vertex(corners[j] - thickness)
+		var shape := ConvexPolygonShape3D.new()
+		shape.points = hull
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		body.add_child(collider)
+	for index in points.size():
+		var a := Vector3(points[index].x, level, points[index].y)
+		var next := points[(index + 1) % points.size()]
+		var b := Vector3(next.x, level, next.y)
+		for vertex in [a, a - thickness, b, b, a - thickness, b - thickness]:
+			surface.add_vertex(vertex)
+	surface.generate_normals()
+	var material := StandardMaterial3D.new()
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_color = Color("#515c65") if entity["t"] == "roof" else Color("#847a6d")
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = surface.commit()
+	mesh.material_override = material
+	body.add_child(mesh)
+	parent.add_child(body)
 
 func solid(parent: Node3D, at: Vector3, yaw: float, size: Vector3, color: Color, alpha := 1.0, mesh_size := Vector3.ZERO) -> StaticBody3D:
 	var body := StaticBody3D.new()
@@ -150,6 +233,17 @@ func build_wall(parent: Node3D, entity: Dictionary) -> void:
 		points.append(points[0])
 	var base := float(entity.get("y", 0.0))
 	var height: float = style["h"]
+	if style.get("part", false):
+		for index in range(points.size() - 1):
+			var delta := points[index + 1] - points[index]
+			if delta.length() < 0.25:
+				continue
+			var piece := PARTS.build(entity["t"], delta.length())
+			var center := points[index] + delta / 2.0
+			piece.position = Vector3(center.x, base, center.y)
+			piece.rotation.y = atan2(-delta.y, delta.x)
+			parent.add_child(piece)
+		return
 	var thick: float = style["t"]
 	var color := Color(style["color"] as String)
 	var cap := Color(style["cap"] as String)
@@ -374,6 +468,9 @@ static func valid_published(layout: Dictionary) -> bool:
 	for item in layout["objects"]:
 		if not item is Dictionary:
 			return false
+		for angle in ["pitch", "roll"]:
+			if not bounded_number(item.get(angle, 0), 89.0):
+				return false
 		match item.get("k"):
 			"prop":
 				if not props.has(item.get("id")):
@@ -383,10 +480,16 @@ static func valid_published(layout: Dictionary) -> bool:
 						return false
 				if item["s"] < 0.05 or item["s"] > 8:
 					return false
-			"wall", "road":
-				var is_wall: bool = item["k"] == "wall"
-				var styles := WALLS if is_wall else ROADS
-				if not styles.has(item.get("t")) or not item.get("p") is Array or item["p"].size() < 2:
+				if item.has("length") and (not bounded_number(item["length"], 24.0) or item["length"] < 0.5):
+					return false
+				if item.get("light_mode", 0) not in [0, 1, 2]:
+					return false
+			"wall", "road", "slab", "pond":
+				var kind: String = item["k"]
+				var styles := WALLS if kind == "wall" else ROADS
+				if not item.get("p") is Array or item["p"].size() < 2:
+					return false
+				if kind not in ["slab", "pond"] and not styles.has(item.get("t")):
 					return false
 				total_points += item["p"].size()
 				if total_points > 1200:
@@ -394,9 +497,13 @@ static func valid_published(layout: Dictionary) -> bool:
 				for point in item["p"]:
 					if not point is Array or point.size() != 2 or not bounded_number(point[0], 144.0) or not bounded_number(point[1], 144.0):
 						return false
-				if is_wall and not bounded_number(item.get("y", 0), 144.0):
+				if kind in ["slab", "pond"] and not valid_border(PackedVector2Array(points_of(item)), 144.0):
 					return false
-				if not is_wall and (not bounded_number(item.get("w"), 24.0) or item["w"] < 1.0):
+				if kind == "slab" and item.get("t") not in ["floor", "roof"]:
+					return false
+				if kind != "road" and not bounded_number(item.get("y", 0), 144.0):
+					return false
+				if kind == "road" and (not bounded_number(item.get("w"), 24.0) or item["w"] < 1.0):
 					return false
 			_:
 				return false

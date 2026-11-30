@@ -37,9 +37,9 @@ class G(Builder):
         def p(side, y):
             return (at[0] + nx * 0.08 + tx * side, y, at[1] + nz * 0.08 + tz * side)
         for side in (-0.22, 0.22):
-            self.gbar(p(side, 0.0), p(side, top + 0.9), 0.05, mat)
+            self.gbar(p(side, 0.0), p(side, top), 0.05, mat)
         y = 0.25
-        while y < top + 0.7:
+        while y < top - 0.025:
             self.gbar(p(-0.22, y), p(0.22, y), 0.035, mat)
             y += 0.3
 

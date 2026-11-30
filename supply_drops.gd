@@ -1,5 +1,7 @@
 extends Node3D
 
+const PONDS := preload("res://map_ponds.gd")
+
 const PICKUP := preload("res://supply_pickup.gd")
 const LASER := preload("res://pickup_laser.gd")
 const POINT_COUNT := 20
@@ -63,6 +65,8 @@ func build_points() -> void:
 				for v in range(1, 9 - u):
 					var sample := a + (b - a) * (u / 10.0) + (c - a) * (v / 10.0)
 					candidates.append(Vector3(sample.x, 0, sample.y))
+	candidates.assign(candidates.filter(func(point: Vector3):
+		return not PONDS.submerged(Vector2(point.x, point.z), arena.pond_outlines, 0.5)))
 	var body_ids := actor_rids(actors())
 	var space := arena.get_world_3d().direct_space_state as PhysicsDirectSpaceState3D
 	while points.size() < POINT_COUNT and not candidates.is_empty():
