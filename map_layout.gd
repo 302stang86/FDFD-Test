@@ -9,6 +9,7 @@ extends RefCounted
 
 const STREET_PROPS := preload("res://street_props.gd")
 
+const IMAGE_FILL := preload("res://map_image_fill.gd")
 const PONDS := STREET_PROPS.PONDS
 const PARTS := STREET_PROPS.EDITOR_PARTS
 const WALLS := {
@@ -131,7 +132,7 @@ func build_entity(parent: Node3D, entity: Dictionary, all: Array, index: int) ->
 		"slab":
 			build_slab(parent, entity)
 		"pond":
-			parent.add_child(PONDS.build(PONDS.outline(entity)))
+			parent.add_child(PONDS.build(PONDS.outline(entity), IMAGE_FILL.texture(entity.get("image_fill"))))
 	var nodes := []
 	for child_index in range(before, parent.get_child_count()):
 		nodes.append(parent.get_child(child_index))
@@ -166,7 +167,10 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 	var triangles := Geometry2D.triangulate_polygon(points)
 	if triangles.is_empty():
 		return
+	var decal: bool = entity["t"] == "fill"
 	var level := maxf(0.015, float(entity.get("y", 0.0)))
+	var image := IMAGE_FILL.texture(entity.get("image_fill"))
+	var rect := IMAGE_FILL.bounds(points)
 	var thickness := Vector3.UP * 0.18
 	var body := StaticBody3D.new()
 	var surface := SurfaceTool.new()
@@ -175,11 +179,14 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 		var corners := PackedVector3Array()
 		for j in [0, 1, 2]:
 			var p := points[triangles[index + j]]
-			corners.append(Vector3(p.x, level, p.y))
+			corners.append(Vector3(p.x, level + (0.008 if decal else 0.0), p.y))
 		var hull := corners.duplicate()
 		for vertex in corners:
+			surface.set_uv(IMAGE_FILL.uv(Vector2(vertex.x, vertex.z), rect))
 			surface.add_vertex(vertex)
 			hull.append(vertex - thickness)
+		if decal:
+			continue
 		for j in [2, 1, 0]:
 			surface.add_vertex(corners[j] - thickness)
 		var shape := ConvexPolygonShape3D.new()
@@ -187,7 +194,7 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 		var collider := CollisionShape3D.new()
 		collider.shape = shape
 		body.add_child(collider)
-	for index in points.size():
+	for index in range(0 if decal else points.size()):
 		var a := Vector3(points[index].x, level, points[index].y)
 		var next := points[(index + 1) % points.size()]
 		var b := Vector3(next.x, level, next.y)
@@ -197,6 +204,9 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 	var material := StandardMaterial3D.new()
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.albedo_color = Color("#515c65") if entity["t"] == "roof" else Color("#847a6d")
+	if image != null:
+		material.albedo_color = Color.WHITE
+		material.albedo_texture = image
 	var mesh := MeshInstance3D.new()
 	mesh.mesh = surface.commit()
 	mesh.material_override = material
@@ -499,7 +509,9 @@ static func valid_published(layout: Dictionary) -> bool:
 						return false
 				if kind in ["slab", "pond"] and not valid_border(PackedVector2Array(points_of(item)), 144.0):
 					return false
-				if kind == "slab" and item.get("t") not in ["floor", "roof"]:
+				if item.has("image_fill") and (kind not in ["slab", "pond"] or IMAGE_FILL.png_bytes(item["image_fill"]).is_empty()):
+					return false
+				if kind == "slab" and item.get("t") not in ["floor", "roof", "fill"]:
 					return false
 				if kind != "road" and not bounded_number(item.get("y", 0), 144.0):
 					return false
