@@ -37,7 +37,7 @@ const SPLAT_SECONDS := 4.0
 const PAINT_SPLAT := preload("res://paint_splat.gd")
 const LAUNCHER_SPLIT_DISTANCE := 1.0
 const LAUNCHER_SPREAD_RADIUS := 0.34
-const LAUNCHER_HIT_CAP := 2
+const PROJECTILE_VOLLEY_HIT_CAP := 1
 const CROSSHAIR := preload("res://crosshair.gd")
 const PLAYER_PAINT := Color("#278cff")
 const BOT_PAINT := Color("#fa4eaa")
@@ -60,7 +60,7 @@ class LauncherBurst:
 	func register(target: Node3D) -> bool:
 		var id := target.get_instance_id()
 		var count := int(hits.get(id, 0))
-		if count >= LAUNCHER_HIT_CAP:
+		if count >= PROJECTILE_VOLLEY_HIT_CAP:
 			return false
 		hits[id] = count + 1
 		return true
