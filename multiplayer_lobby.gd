@@ -218,10 +218,12 @@ const BROWSER_CLIENT := """
           Number.isSafeInteger(message.g[0]) && message.g[0] > 0 && [0, 1].includes(message.g[1])) pickups.push(message.g);
       if (Array.isArray(message.s) && message.s.length === 7 && message.s.every(Number.isFinite) && shots.length < 24) shots.push(message.s);
       if (!seat.host && state.mode === 'coop') {
-        if (Array.isArray(message.c) && message.c.length === 4 &&
+        if (Array.isArray(message.c) && message.c.length === 7 &&
             Array.isArray(message.c[0]) && message.c[0].length === 2 &&
             message.c[0].every(bot => Array.isArray(bot) && (bot.length === 0 || (bot.length === 7 && bot.every(Number.isFinite)))) &&
-            message.c.slice(1).every(Number.isSafeInteger) && [-1, 0, 1].includes(message.c[3])) coopState = message.c;
+            message.c.slice(1).every(Number.isSafeInteger) && [-1, 0, 1].includes(message.c[3]) &&
+            message.c[4] >= 1 && message.c[4] <= 5 &&
+            message.c.slice(5).every(score => score >= 0 && score <= 3)) coopState = message.c;
         if (Array.isArray(message.b) && message.b.length === 8 && message.b.every(Number.isFinite) && botShots.length < 24) botShots.push(message.b);
       }
       if (message.w === true) won = true;
@@ -491,7 +493,7 @@ func _ready() -> void:
 	sign_out = button("Sign out", request_room.bind("logout", "", ""))
 	room_mode = OptionButton.new()
 	room_mode.add_item("1v1 Duel")
-	room_mode.add_item("2 Players vs. 2 Bots")
+	room_mode.add_item("2 Players vs. 2 Bots · Best of 5")
 	room_mode.item_selected.connect(func(_index: int): update_room_ui())
 	add_child(room_mode)
 	bot_difficulty = OptionButton.new()
