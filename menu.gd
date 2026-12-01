@@ -35,6 +35,7 @@ var signed_in_email := ""
 var dev_bot: DEV_BOT
 var dev_bot_status := ""
 var dev_save_callback: JavaScriptObject
+var dev_roster_callback: JavaScriptObject
 var frame: VBoxContainer
 var mobile_device := false
 var outfits: OptionButton
@@ -1136,6 +1137,18 @@ func save_web_test_bot(args: Array) -> void:
 		dev_bot_status = ""
 	request.result = error
 
+func read_web_roster(args: Array) -> void:
+	if args.size() != 1 or not can_use_dev():
+		return
+	var request = args[0]
+	var slot := int(request.slot)
+	if slot < 0 or slot >= ROSTER.PROFILES.size():
+		return
+	var path := DEV_BOT.BUNDLED_FILE if slot == DEV_BOT.SLOT else "res://assets/models/roster/%d.glb.gz" % slot
+	var zipped := FileAccess.get_file_as_bytes(path)
+	if not zipped.is_empty():
+		request.result = Marshalls.raw_to_base64(zipped)
+
 func open_character_editor() -> void:
 	if not can_use_dev():
 		return
@@ -1156,8 +1169,10 @@ func open_character_editor() -> void:
 	editor_html = editor_html.replace('id="fdfdBotConfig">null', 'id="fdfdBotConfig">' + JSON.stringify(DEV_BOT.editor_config()))
 	if OS.has_feature("web"):
 		dev_save_callback = JavaScriptBridge.create_callback(save_web_test_bot)
+		dev_roster_callback = JavaScriptBridge.create_callback(read_web_roster)
 		var window := JavaScriptBridge.get_interface("window")
 		window.fdfdSaveTestBot = dev_save_callback
+		window.fdfdReadRosterBot = dev_roster_callback
 		JavaScriptBridge.eval("""
 			((html) => {
 				const dialog = document.createElement('dialog');
@@ -1176,6 +1191,13 @@ func open_character_editor() -> void:
 					return request.result;
 				};
 				delete window.fdfdSaveTestBot;
+				const readRoster = window.fdfdReadRosterBot;
+				delete window.fdfdReadRosterBot;
+				frame.fdfdReadRoster = slot => {
+					const request = { slot, result: null };
+					readRoster(request);
+					return request.result;
+				};
 				frame.style.cssText = 'flex:1;width:100%;min-height:0;border:0;';
 				if (document.querySelector('meta[name="field-day-roster-publisher"]')?.content &&
 						window.fieldDayRooms?.read &&
