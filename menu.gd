@@ -11,6 +11,7 @@ const MAP_FILE := "user://arenas.json"
 const CONDITIONS := preload("res://arena_conditions.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const DEV_ACCOUNT_EMAIL_HASH := "989a624e9f99da8294059ede331de09ab85bfacfad2544d21f22bb9e171c5d4e"
+const DEV_EDITOR_UPDATES := "res://dev/character_editor_updates.json"
 const DEV_EDITOR_FILE := "res://dev/character_editor.html"
 const KEY_BINDINGS := preload("res://key_bindings.gd")
 const CONFIG_FILE := "user://field-day.cfg"
@@ -1142,6 +1143,16 @@ func open_character_editor() -> void:
 	if editor_html.is_empty():
 		show_info("Character Editor", "The editor file could not be loaded.")
 		return
+	# The editor embeds a multi-megabyte mesh payload. Keep text edits separate from that payload.
+	var updates = JSON.parse_string(FileAccess.get_file_as_string(DEV_EDITOR_UPDATES))
+	if not updates is Array:
+		show_info("Character Editor", "The editor updates could not be loaded.")
+		return
+	for update in updates:
+		if editor_html.count(update[0]) != 1:
+			show_info("Character Editor", "The editor source and updates do not match.")
+			return
+		editor_html = editor_html.replace(update[0], update[1])
 	editor_html = editor_html.replace('id="fdfdBotConfig">null', 'id="fdfdBotConfig">' + JSON.stringify(DEV_BOT.editor_config()))
 	if OS.has_feature("web"):
 		dev_save_callback = JavaScriptBridge.create_callback(save_web_test_bot)
