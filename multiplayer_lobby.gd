@@ -1,7 +1,7 @@
 extends VBoxContainer
 
 signal account_changed(account_email: String)
-signal match_ready(host: bool, opponent_skin: int, layout: Dictionary, arena_id: int)
+signal match_ready(host: bool, opponent_skin: int, layout: Dictionary, arena_id: int, coop: bool, difficulty: int)
 signal community_result(result: Dictionary)
 signal connection_lost(message: String)
 signal room_changed(in_room: bool)
@@ -36,7 +36,7 @@ const BROWSER_CLIENT := """
   let connectTimer = null;
   let generation = 0;
   let pc = null, channel = null, peer = null, signaling = false;
-  let pose = null, shots = [], won = false, peerLoaded = false, arenaConditions = null;
+  let pose = null, shots = [], won = false, peerLoaded = false, arenaConditions = null, coopState = null, botShots = [];
   let drops = [], pickups = [], pitch = 0;
   const timed = (task, message, ms = 10000) => {
     let timer;
@@ -100,17 +100,18 @@ const BROWSER_CLIENT := """
     }
   }
 
-  function watch(f, db, room, code, uid, host, session, skin, map = null, arena = 1) {
+  function watch(f, db, room, code, uid, host, session, skin, map = null, arena = 1, mode = "duel", difficulty = 1) {
     const own = f.doc(room, 'signals', session, 'seats', host ? 'host' : 'guest');
     const remote = f.doc(room, 'signals', session, 'seats', host ? 'guest' : 'host');
     const seat = { f, room, uid, host, own, map, loadingMap: false, mapReady: host, local: { skin, ready: false } };
-    if (host) seat.local.arena = arena;
+    if (host) Object.assign(seat.local, {arena, difficulty});
+    state.difficulty = difficulty;
     state.arena = arena;
     if (host && map) seat.local.map = {id: map.id, version: map.version};
     state.mapReady = host;
     state.mapTitle = map?.title || ['Field Day Arena', 'Open Field', 'Urban Perimeter'][arena];
     active = seat;
-    Object.assign(state, { code, host, mine: skin, mode: 'duel', phase: 'waiting', status: host ? 'Waiting for player 2.' : 'Joining lobby…' });
+    Object.assign(state, { code, host, mine: skin, mode, phase: 'waiting', status: host ? 'Waiting for player 2.' : 'Joining lobby…' });
     unsubscribe = f.onSnapshot(room, snapshot => {
       if (active !== seat) return;
       if (!snapshot.exists()) { reset('Room unavailable.'); return; }
@@ -136,6 +137,7 @@ const BROWSER_CLIENT := """
       state.other = peer.skin;
       state.otherReady = peer.ready === true;
       if (!seat.host && !seat.mapReady && !seat.loadingMap) {
+        state.difficulty = [0, 1, 2].includes(update.difficulty) ? update.difficulty : 1;
         if (update.map == null) {
           const arena = update.arena;
           state.arena = Number.isInteger(arena) && arena >= 0 && arena <= 2 ? arena : 1;
@@ -175,7 +177,7 @@ const BROWSER_CLIENT := """
     if (pc) pc.close();
     pc = channel = null;
     signaling = false;
-    pose = null; shots = []; won = false; peerLoaded = false; arenaConditions = null;
+    pose = null; shots = []; won = false; peerLoaded = false; arenaConditions = null; coopState = null; botShots = [];
     drops = []; pickups = []; pitch = 0;
     Object.assign(state, { code: '', mode: '', phase: '', guest: false, ready: false, otherReady: false, other: -1, connected: false, status });
   }
@@ -215,6 +217,13 @@ const BROWSER_CLIENT := """
       if (!seat.host && Array.isArray(message.g) && message.g.length === 2 && pickups.length < 24 &&
           Number.isSafeInteger(message.g[0]) && message.g[0] > 0 && [0, 1].includes(message.g[1])) pickups.push(message.g);
       if (Array.isArray(message.s) && message.s.length === 7 && message.s.every(Number.isFinite) && shots.length < 24) shots.push(message.s);
+      if (!seat.host && state.mode === 'coop') {
+        if (Array.isArray(message.c) && message.c.length === 4 &&
+            Array.isArray(message.c[0]) && message.c[0].length === 2 &&
+            message.c[0].every(bot => Array.isArray(bot) && (bot.length === 0 || (bot.length === 7 && bot.every(Number.isFinite)))) &&
+            message.c.slice(1).every(Number.isSafeInteger) && [-1, 0, 1].includes(message.c[3])) coopState = message.c;
+        if (Array.isArray(message.b) && message.b.length === 8 && message.b.every(Number.isFinite) && botShots.length < 24) botShots.push(message.b);
+      }
       if (message.w === true) won = true;
       if (message.l === true) peerLoaded = true;
       if (!seat.host && !arenaConditions && Array.isArray(message.a) && message.a.length === 2 &&
@@ -284,8 +293,8 @@ const BROWSER_CLIENT := """
     takeMapResult() { const result = mapResult; mapResult = null; return JSON.stringify(result); },
     matchLayout() { return JSON.stringify(active?.map?.layout || {}); },
     take() {
-      const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded, a: arenaConditions, q: pitch, d: drops, g: pickups });
-      shots = []; won = false; drops = []; pickups = [];
+      const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded, a: arenaConditions, q: pitch, d: drops, g: pickups, c: coopState, b: botShots });
+      shots = []; won = false; drops = []; pickups = []; botShots = [];
       return packet;
     },
     send(raw) {
@@ -371,6 +380,8 @@ const BROWSER_CLIENT := """
         if (action === 'create') {
           const setup = JSON.parse(first);
           const arena = Number.isInteger(setup.arena) && setup.arena >= 0 && setup.arena <= 2 ? setup.arena : 1;
+          const mode = setup.mode === 'coop' ? 'coop' : 'duel';
+          const difficulty = [0, 1, 2].includes(setup.difficulty) ? setup.difficulty : 1;
           const map = setup.map ? await loadMap(f, db, setup.map) : null;
           for (let attempt = 0; attempt < 2; attempt++) {
             const code = roomCode();
@@ -379,10 +390,10 @@ const BROWSER_CLIENT := """
               const session = crypto.randomUUID().replaceAll('-', '');
               await timed(f.setDoc(room, {
                 session,
-                hostUid: uid, guestUid: null, mode: 'duel', phase: 'waiting',
+                hostUid: uid, guestUid: null, mode, phase: 'waiting',
                 createdAt: f.serverTimestamp(), expiresAt: f.Timestamp.fromMillis(Date.now() + 25 * 60000)
               }), 'Firebase did not confirm room creation.');
-              await watch(f, db, room, code, uid, true, session, skin, map, arena);
+              await watch(f, db, room, code, uid, true, session, skin, map, arena, mode, difficulty);
               return;
             } catch (error) {
               if (error.code !== 'permission-denied') throw error;
@@ -399,10 +410,10 @@ const BROWSER_CLIENT := """
             if (!['permission-denied', 'not-found'].includes(error.code)) throw error;
           }
           const joined = await timed(f.getDocFromServer(room), 'Could not confirm the lobby.').catch(() => null);
-          if (!joined?.exists() || joined.data().guestUid !== uid || joined.data().phase !== 'waiting' || joined.data().mode !== 'duel') {
+          if (!joined?.exists() || joined.data().guestUid !== uid || joined.data().phase !== 'waiting' || !['duel', 'coop'].includes(joined.data().mode)) {
             throw new Error('Duel room unavailable. Check the code, use a second account, or ask the host for a new room.');
           }
-          await watch(f, db, room, first, uid, false, joined.data().session, skin);
+          await watch(f, db, room, first, uid, false, joined.data().session, skin, null, 1, joined.data().mode);
         }
       } catch (error) {
         const messages = {
@@ -454,6 +465,8 @@ var poll_left := 0.0
 var account_email := ""
 var community_map_options := Callable()
 var room_arena: OptionButton
+var room_mode: OptionButton
+var bot_difficulty: OptionButton
 var room_map_refs: Array[Dictionary] = []
 
 func _ready() -> void:
@@ -476,13 +489,23 @@ func _ready() -> void:
 	move_child(status, reset_password.get_index())
 	verify_publisher_email = button("Verify publisher email", request_room.bind("verify_publisher_email", "", ""))
 	sign_out = button("Sign out", request_room.bind("logout", "", ""))
+	room_mode = OptionButton.new()
+	room_mode.add_item("1v1 Duel")
+	room_mode.add_item("2 Players vs. 2 Bots")
+	room_mode.item_selected.connect(func(_index: int): update_room_ui())
+	add_child(room_mode)
+	bot_difficulty = OptionButton.new()
+	for label in ["Bots: Easy", "Bots: Normal", "Bots: Hard"]:
+		bot_difficulty.add_item(label)
+	bot_difficulty.select(1)
+	add_child(bot_difficulty)
 	room_arena = OptionButton.new()
 	room_arena.tooltip_text = "Map for the room you host"
 	room_arena.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	room_arena.get_popup().about_to_popup.connect(refresh_room_maps)
 	add_child(room_arena)
 	refresh_room_maps()
-	create_room = button("Create Duel Room", create_selected_room)
+	create_room = button("Create Room", create_selected_room)
 	code = field("Six-digit room code")
 	code.max_length = 6
 	code.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
@@ -575,7 +598,10 @@ func refresh_room_maps() -> void:
 	room_arena.select(index if index >= 0 else 1)
 
 func create_selected_room() -> void:
-	request_room("create", JSON.stringify(room_map_refs[room_arena.selected]), str(selected_skin.call()))
+	var setup := room_map_refs[room_arena.selected].duplicate()
+	setup["mode"] = "coop" if room_mode.selected == 1 else "duel"
+	setup["difficulty"] = bot_difficulty.selected
+	request_room("create", JSON.stringify(setup), str(selected_skin.call()))
 
 func join_entered_room() -> void:
 	request_room("join", code.text.strip_edges(), str(selected_skin.call()))
@@ -615,13 +641,13 @@ func update_room_ui() -> void:
 	seats.visible = signed_in and room_open
 	status.text = "Contacting Firebase…" if busy else String(state.status)
 	if room_open:
-		status.text = "Duel Lobby · Room %s · %d/2
-%s" % [state.code, 2 if state.guest else 1, String(state.get("mapTitle", "Open Field")) + "\n" + status.text]
+		status.text = "%s · Room %s · %d/2
+%s" % ["2 Players vs. 2 Bots" if state.mode == "coop" else "1v1 Duel", state.code, 2 if state.guest else 1, String(state.get("mapTitle", "Open Field")) + "\n" + status.text]
 		var mine := int(state.mine)
 		var other := int(state.other)
 		update_seat(local_player, mine, "You · " + ROSTER.profile(mine)[0], "Ready" if state.ready else "Waiting")
 		if other >= 0:
-			update_seat(other_player, other, "Opponent · " + ROSTER.profile(other)[0], "Ready" if state.otherReady else "Waiting")
+			update_seat(other_player, other, ("Teammate · " if state.mode == "coop" else "Opponent · ") + ROSTER.profile(other)[0], "Ready" if state.otherReady else "Waiting")
 		else:
 			update_seat(other_player, -1, "Opponent", "Loading operative…" if state.guest else "Waiting to join")
 	else:
@@ -629,7 +655,7 @@ func update_room_ui() -> void:
 		other_player.skin = -2
 	for control in [email, password, sign_in, register, reset_password]:
 		control.visible = not signed_in
-	for control in [room_arena, create_room, code, join_room]:
+	for control in [room_mode, room_arena, create_room, code, join_room]:
 		control.visible = signed_in and not room_open
 	for control in [seats, go, leave]:
 		control.visible = signed_in and room_open
@@ -637,6 +663,9 @@ func update_room_ui() -> void:
 	sign_out.visible = signed_in and not room_open
 	for control in [sign_in, register, reset_password, verify_publisher_email, sign_out, create_room, join_room, leave]:
 		control.disabled = busy
+	bot_difficulty.visible = signed_in and not room_open and room_mode.selected == 1
+	bot_difficulty.disabled = busy
+	room_mode.disabled = busy
 	room_arena.disabled = busy
 	go.disabled = busy or not bool(state.get("mapReady", false)) or not state.guest or int(state.other) < 0 or state.ready
 	go.text = "Ready" if state.ready else "Go"
@@ -649,7 +678,7 @@ func update_room_ui() -> void:
 	if not match_started and room_open and state.phase == "playing" and state.connected:
 		match_started = true
 		var layout = JSON.parse_string(str(client.matchLayout()))
-		match_ready.emit(bool(state.host), int(state.other), layout if layout is Dictionary else {}, int(state.get("arena", 1)))
+		match_ready.emit(bool(state.host), int(state.other), layout if layout is Dictionary else {}, int(state.get("arena", 1)), state.mode == "coop", int(state.get("difficulty", 1)))
 
 func leave_match() -> void:
 	if match_started:
