@@ -1234,6 +1234,7 @@ func return_home() -> void:
 
 func open_editor() -> void:
 	editor = MAP_EDITOR.new()
+	editor.dev_images = can_use_dev()
 	editor.saved_maps = saved_maps.duplicate(true)
 	editor.map_saved.connect(on_editor_saved)
 	editor.map_deleted.connect(on_editor_deleted)
