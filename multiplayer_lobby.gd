@@ -1,7 +1,7 @@
 extends VBoxContainer
 
 signal account_changed(account_email: String)
-signal match_ready(host: bool, opponent_skin: int, layout: Dictionary)
+signal match_ready(host: bool, opponent_skin: int, layout: Dictionary, arena_id: int)
 signal community_result(result: Dictionary)
 signal connection_lost(message: String)
 signal room_changed(in_room: bool)
@@ -100,13 +100,15 @@ const BROWSER_CLIENT := """
     }
   }
 
-  function watch(f, db, room, code, uid, host, session, skin, map = null) {
+  function watch(f, db, room, code, uid, host, session, skin, map = null, arena = 1) {
     const own = f.doc(room, 'signals', session, 'seats', host ? 'host' : 'guest');
     const remote = f.doc(room, 'signals', session, 'seats', host ? 'guest' : 'host');
     const seat = { f, room, uid, host, own, map, loadingMap: false, mapReady: host, local: { skin, ready: false } };
+    if (host) seat.local.arena = arena;
+    state.arena = arena;
     if (host && map) seat.local.map = {id: map.id, version: map.version};
     state.mapReady = host;
-    state.mapTitle = map?.title || 'Open Field';
+    state.mapTitle = map?.title || ['Field Day Arena', 'Open Field', 'Urban Perimeter'][arena];
     active = seat;
     Object.assign(state, { code, host, mine: skin, mode: 'duel', phase: 'waiting', status: host ? 'Waiting for player 2.' : 'Joining lobby…' });
     unsubscribe = f.onSnapshot(room, snapshot => {
@@ -135,6 +137,9 @@ const BROWSER_CLIENT := """
       state.otherReady = peer.ready === true;
       if (!seat.host && !seat.mapReady && !seat.loadingMap) {
         if (update.map == null) {
+          const arena = update.arena;
+          state.arena = Number.isInteger(arena) && arena >= 0 && arena <= 2 ? arena : 1;
+          state.mapTitle = ['Field Day Arena', 'Open Field', 'Urban Perimeter'][state.arena];
           seat.mapReady = state.mapReady = true;
         } else {
           seat.loadingMap = true;
@@ -364,8 +369,9 @@ const BROWSER_CLIENT := """
         const skin = Number(second);
         if (!Number.isInteger(skin) || skin < 0 || skin > 12) throw new Error('Choose an operative first.');
         if (action === 'create') {
-          const ref = JSON.parse(first);
-          const map = ref ? await loadMap(f, db, ref) : null;
+          const setup = JSON.parse(first);
+          const arena = Number.isInteger(setup.arena) && setup.arena >= 0 && setup.arena <= 2 ? setup.arena : 1;
+          const map = setup.map ? await loadMap(f, db, setup.map) : null;
           for (let attempt = 0; attempt < 2; attempt++) {
             const code = roomCode();
             const room = f.doc(db, 'fdfdRooms', code);
@@ -376,7 +382,7 @@ const BROWSER_CLIENT := """
                 hostUid: uid, guestUid: null, mode: 'duel', phase: 'waiting',
                 createdAt: f.serverTimestamp(), expiresAt: f.Timestamp.fromMillis(Date.now() + 25 * 60000)
               }), 'Firebase did not confirm room creation.');
-              await watch(f, db, room, code, uid, true, session, skin, map);
+              await watch(f, db, room, code, uid, true, session, skin, map, arena);
               return;
             } catch (error) {
               if (error.code !== 'permission-denied') throw error;
@@ -446,7 +452,9 @@ var join_room: Button
 var leave: Button
 var poll_left := 0.0
 var account_email := ""
-var selected_community_map := Callable()
+var community_map_options := Callable()
+var room_arena: OptionButton
+var room_map_refs: Array[Dictionary] = []
 
 func _ready() -> void:
 	status = Label.new()
@@ -468,6 +476,12 @@ func _ready() -> void:
 	move_child(status, reset_password.get_index())
 	verify_publisher_email = button("Verify publisher email", request_room.bind("verify_publisher_email", "", ""))
 	sign_out = button("Sign out", request_room.bind("logout", "", ""))
+	room_arena = OptionButton.new()
+	room_arena.tooltip_text = "Map for the room you host"
+	room_arena.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	room_arena.get_popup().about_to_popup.connect(refresh_room_maps)
+	add_child(room_arena)
+	refresh_room_maps()
 	create_room = button("Create Duel Room", create_selected_room)
 	code = field("Six-digit room code")
 	code.max_length = 6
@@ -546,8 +560,22 @@ func sign_in_or_register(action: String) -> void:
 	if not sign_in.disabled:
 		request_room(action, email.text.strip_edges(), password.text)
 
+func refresh_room_maps() -> void:
+	var previous: Dictionary = room_map_refs[room_arena.selected] if room_arena.selected >= 0 else {"arena": 1}
+	room_arena.clear()
+	room_map_refs.clear()
+	for title in ["Field Day Arena", "Open Field", "Urban Perimeter"]:
+		room_map_refs.append({"arena": room_arena.item_count})
+		room_arena.add_item(title)
+	if community_map_options.is_valid():
+		for entry in community_map_options.call():
+			room_map_refs.append({"arena": 1, "map": {"id": entry.id, "version": entry.version}})
+			room_arena.add_item(String(entry.title))
+	var index := room_map_refs.find(previous)
+	room_arena.select(index if index >= 0 else 1)
+
 func create_selected_room() -> void:
-	request_room("create", JSON.stringify(selected_community_map.call()), str(selected_skin.call()))
+	request_room("create", JSON.stringify(room_map_refs[room_arena.selected]), str(selected_skin.call()))
 
 func join_entered_room() -> void:
 	request_room("join", code.text.strip_edges(), str(selected_skin.call()))
@@ -601,7 +629,7 @@ func update_room_ui() -> void:
 		other_player.skin = -2
 	for control in [email, password, sign_in, register, reset_password]:
 		control.visible = not signed_in
-	for control in [create_room, code, join_room]:
+	for control in [room_arena, create_room, code, join_room]:
 		control.visible = signed_in and not room_open
 	for control in [seats, go, leave]:
 		control.visible = signed_in and room_open
@@ -609,6 +637,7 @@ func update_room_ui() -> void:
 	sign_out.visible = signed_in and not room_open
 	for control in [sign_in, register, reset_password, verify_publisher_email, sign_out, create_room, join_room, leave]:
 		control.disabled = busy
+	room_arena.disabled = busy
 	go.disabled = busy or not bool(state.get("mapReady", false)) or not state.guest or int(state.other) < 0 or state.ready
 	go.text = "Ready" if state.ready else "Go"
 	if room_open != in_room:
@@ -620,7 +649,7 @@ func update_room_ui() -> void:
 	if not match_started and room_open and state.phase == "playing" and state.connected:
 		match_started = true
 		var layout = JSON.parse_string(str(client.matchLayout()))
-		match_ready.emit(bool(state.host), int(state.other), layout if layout is Dictionary else {})
+		match_ready.emit(bool(state.host), int(state.other), layout if layout is Dictionary else {}, int(state.get("arena", 1)))
 
 func leave_match() -> void:
 	if match_started:
