@@ -575,9 +575,9 @@ func fire(bot: CharacterBody3D, state: BotState) -> void:
 	if state.burst_left <= 0:
 		state.burst_left = randi_range(2, 4) if state.marker == 0 else 1
 	state.burst_left -= 1
-	state.shot_left = maxf(float(arena.SHOT_INTERVALS[state.marker]), 0.22 / arena.FIRE_RATE_MULTIPLIER) * randf_range(1.04, 1.32)
+	state.shot_left = maxf(float(arena.SHOT_INTERVALS[state.marker]), 0.1467) * randf_range(1.04, 1.32)
 	if state.burst_left == 0:
-		state.shot_left += randf_range(0.45, 0.88) / arena.FIRE_RATE_MULTIPLIER
+		state.shot_left += randf_range(0.30, 0.5867)
 	state.shot_left *= arena.fire_interval_scale(bot)
 	state.ammo -= 1
 	if state.ammo == 0:
