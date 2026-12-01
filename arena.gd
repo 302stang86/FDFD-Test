@@ -50,8 +50,9 @@ const CONTAINER_COVER: Array[PackedScene] = [
 	preload("res://assets/opengameart/industrial/shipping-container-a.glb"),
 	preload("res://assets/opengameart/industrial/shipping-container-b.glb"),
 ]
+const MARKERS := preload("res://marker_catalog.gd")
 const MARKER_VIEW := preload("res://marker_view.gd")
-const PROJECTILE_SPEEDS := [48.0, 66.0, 29.0]
+const PROJECTILE_SPEEDS := MARKERS.SPEEDS
 
 class LauncherBurst:
 	var hits: Dictionary = {}
@@ -77,10 +78,9 @@ class Paintball:
 
 signal menu_requested
 
-const MAGAZINES := [16, 6, 4]
-const RELOAD_TIMES := [2.0, 0.85, 1.5]
-const FIRE_RATE_MULTIPLIER := 1.5
-const SHOT_INTERVALS := [0.11 / FIRE_RATE_MULTIPLIER, 0.85 / FIRE_RATE_MULTIPLIER, 1.15 / FIRE_RATE_MULTIPLIER]
+const MAGAZINES := MARKERS.MAGAZINES
+const RELOAD_TIMES := MARKERS.RELOADS
+const SHOT_INTERVALS := MARKERS.INTERVALS
 
 var marker_id := 0
 var map_id := 0
@@ -168,6 +168,12 @@ var reload := 0.0
 var cooldown := 0.0
 var outcome := ""
 var fire_requested := false
+var hold_armed := false
+var hold_elapsed := 0.0
+var shots_queued := 0
+var sequence_shots := 0
+var default_fov := 75.0
+const BURST_HOLD_SECONDS := 0.14
 
 var time_override := -1
 var weather_override := -1
@@ -279,6 +285,7 @@ func _ready() -> void:
 	player.floor_snap_length = 0.35
 	player.floor_constant_speed = true
 	camera = Camera3D.new()
+	default_fov = camera.fov
 	camera.position.y = STANDING_EYE
 	camera.current = true
 	player.add_child(camera)
@@ -540,7 +547,7 @@ func start_match() -> void:
 	cooldown = 0
 	outcome = ""
 	loss_popup.hide()
-	fire_requested = false
+	clear_trigger()
 	countdown_left = COUNTDOWN_DURATION
 	go_left = 0.0
 	update_countdown()
@@ -591,6 +598,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				door.toggle_door()
 		if event.keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			clear_trigger()
 			update_hud()
 		if event.keycode == KEY_ENTER and outcome != "" and online_client == null:
 			start_match()
@@ -670,7 +678,7 @@ func _physics_process(delta: float) -> void:
 		player.rotate_y(-look.x * MOBILE_LOOK)
 		camera.rotation.x = clampf(camera.rotation.x - look.y * MOBILE_LOOK, -1.45, 1.45)
 		jump_held = touch.held("JUMP")
-		if touch.firing():
+		if touch.consume("FIRE"):
 			fire_requested = true
 		if touch.consume("DOOR"):
 			var door := nearest_door()
@@ -705,9 +713,8 @@ func _physics_process(delta: float) -> void:
 	marker_view.animate(delta, aiming, reload_progress, movement.length() > 0.1 and player.is_on_floor())
 	supplies.update_player_laser()
 	cooldown = maxf(cooldown - delta, -delta)
-	if fire_requested:
-		fire_requested = false
-		shoot()
+	camera.fov = move_toward(camera.fov, default_fov - (float(MARKERS.ZOOM[marker_id]) if aiming else 0.0), delta * 145.0)
+	update_trigger(delta, fire_held(), aiming)
 	if reload > 0:
 		reload = maxf(reload - delta, 0)
 		if reload == 0:
@@ -782,9 +789,50 @@ func trace(from: Vector3, to: Vector3, excluded: RID) -> Dictionary:
 	ray.exclude = [excluded]
 	return get_world_3d().direct_space_state.intersect_ray(ray)
 
-func shoot() -> void:
-	if countdown_left > 0.0 or cooldown > 0 or reload > 0 or ammo == 0:
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		clear_trigger()
+
+func fire_held() -> bool:
+	if touch != null:
+		return touch.held("FIRE_LEFT") or touch.held("FIRE_RIGHT")
+	return Input.is_mouse_button_pressed(pointer_settings.fire) or key_held("fire")
+
+func clear_trigger() -> void:
+	fire_requested = false
+	hold_armed = false
+	hold_elapsed = 0.0
+	shots_queued = 0
+	sequence_shots = 0
+
+func update_trigger(delta: float, held: bool, aiming: bool) -> void:
+	var mode: int = MARKERS.MODES[marker_id]
+	if fire_requested:
+		fire_requested = false
+		if shots_queued == 0 and not hold_armed and reload <= 0.0:
+			sequence_shots = 0
+			hold_elapsed = 0.0
+			hold_armed = mode == MARKERS.SEMI and held
+			shots_queued = ammo if mode == MARKERS.AUTO else (3 if mode == MARKERS.BURST else 1)
+	if hold_armed:
+		if not held:
+			hold_armed = false
+		else:
+			hold_elapsed += delta
+			if hold_elapsed >= BURST_HOLD_SECONDS:
+				shots_queued = maxi(shots_queued, 3 - sequence_shots)
+				hold_armed = false
+	if shots_queued == 0 or cooldown > 0.0 or reload > 0.0 or ammo == 0:
 		return
+	shots_queued -= 1
+	sequence_shots += 1
+	shoot(aiming)
+	if ammo == 0:
+		clear_trigger()
+	elif mode == MARKERS.BURST and shots_queued == 0:
+		cooldown += 0.23
+
+func shoot(aiming: bool) -> void:
 	if not cheats.get("infinite_ammo", false):
 		ammo -= 1
 		if ammo == 0:
@@ -794,7 +842,14 @@ func shoot() -> void:
 	marker_view.punch()
 	crosshair.fired()
 	var origin := camera.global_position
-	var aim_end := origin - camera.global_basis.z * 70
+	var spread: float = MARKERS.AIM_SPREAD[marker_id] if aiming else MARKERS.SPREAD[marker_id]
+	if marker_id == MARKERS.COMPACT:
+		spread *= 1.0 + mini(sequence_shots - 1, 14) * 0.10
+	elif marker_id == MARKERS.CARBINE:
+		spread *= 1.0 + (sequence_shots - 1) * 0.27
+	var shot_direction := (-camera.global_basis.z + camera.global_basis.x * randf_range(-spread, spread)
+		+ camera.global_basis.y * randf_range(-spread, spread)).normalized()
+	var aim_end := origin + shot_direction * 70
 	var hit := trace(origin, aim_end, player.get_rid())
 	var target: Vector3 = hit.get("position", aim_end)
 	var muzzle := marker_view.muzzle.global_position
@@ -864,10 +919,31 @@ func launch_paintball(from: Vector3, to: Vector3, excluded: RID, team: int, mark
 	ball.excluded = excluded
 	ball.team = team
 	ball.source = from
-	ball.can_split = marker == 2
+	ball.can_split = marker == MARKERS.LAUNCHER
 	ball.color = paint if paint.a > 0.0 else (PLAYER_PAINT if team == 0 else BOT_PAINT)
 	ball.velocity = from.direction_to(to) * float(PROJECTILE_SPEEDS[marker])
-	bot_ai.heard(team, from, 20.0 if ball.can_split else 15.0)
+	bot_ai.heard(team, from, MARKERS.HEARING[marker])
+	if marker == MARKERS.PUMP:
+		var volley := LauncherBurst.new()
+		var direction := ball.velocity.normalized()
+		var guide := Vector3.FORWARD if absf(direction.dot(Vector3.UP)) > 0.95 else Vector3.UP
+		var side := direction.cross(guide).normalized()
+		var up := side.cross(direction).normalized()
+		for index in 5:
+			var pellet := Paintball.new()
+			pellet.excluded = excluded
+			pellet.team = team
+			pellet.source = from
+			pellet.color = ball.color
+			pellet.burst = volley
+			pellet.distance_left = 25.0
+			var offset := Vector3.ZERO
+			if index > 0:
+				var angle := (index - 1) * TAU / 4.0
+				offset = (side * cos(angle) + up * sin(angle)) * 0.085
+			pellet.velocity = (direction + offset).normalized() * float(PROJECTILE_SPEEDS[marker])
+			spawn_projectile(pellet, from, 0.76)
+		return
 	spawn_projectile(ball, from, 1.65 if ball.can_split else 1.0)
 
 func spawn_projectile(ball: Paintball, from: Vector3, model_scale: float) -> void:
@@ -997,7 +1073,7 @@ func hurt_player() -> void:
 			player.collision_layer = 0
 			marker_view.hide()
 			supplies.update_player_laser()
-			fire_requested = false
+			clear_trigger()
 			if touch != null:
 				touch.clear_input()
 			update_timed_respawn_countdown()
@@ -1428,7 +1504,9 @@ func build_field_day() -> void:
 
 func create_shot_audio() -> void:
 	shot_audio = AudioStreamPlayer.new()
-	shot_audio.stream = SHOT_SOUNDS[marker_id]
+	shot_audio.stream = SHOT_SOUNDS[MARKER_VIEW.MODEL_IDS[marker_id]]
+	shot_audio.pitch_scale = [1.0, 1.0, 1.0, 1.16, 0.95, 1.09, 1.26][marker_id]
+	shot_audio.volume_db = -13.0 if marker_id == MARKERS.SCOUT else 0.0
 	shot_audio.volume_db = -13.0
 	shot_audio.max_polyphony = 3
 	add_child(shot_audio)
