@@ -220,10 +220,11 @@ func _ready() -> void:
 	select_rule(ruleset_picker, saved_option("ruleset", 0, 2))
 	lobby = ROOM_LOBBY.new()
 	lobby.selected_skin = func() -> int: return outfits.selected
-	lobby.selected_community_map = func():
-		if not community_selected.is_empty() and maps.get_selected_metadata() == "community:" + String(community_selected.id):
-			return {"id": community_selected.id, "version": community_selected.version}
-		return null
+	lobby.community_map_options = func():
+		var options := community_entries.duplicate()
+		if not community_selected.is_empty() and not options.any(func(entry): return entry.id == community_selected.id):
+			options.append(community_selected)
+		return options
 	lobby.community_result.connect(on_community_result)
 	lobby.match_ready.connect(play_online_match)
 	lobby.connection_lost.connect(func(message: String):
@@ -986,7 +987,7 @@ func play_match(replacement: DEV_BOT = null) -> void:
 	hide()
 	add_child(arena)
 
-func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary) -> void:
+func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, arena_id: int) -> void:
 	if is_instance_valid(arena):
 		lobby.leave_match()
 		return
@@ -1002,7 +1003,7 @@ func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary) -
 	arena.online_host = host
 	arena.opponent_skin = opponent_skin
 	arena.marker_id = markers.selected
-	arena.map_id = 1 if map_layout.is_empty() else 3
+	arena.map_id = clampi(arena_id, 0, 2) if map_layout.is_empty() else 3
 	arena.custom_layout = map_layout
 	if host:
 		arena.time_override = daylight_picker.selected - 1
