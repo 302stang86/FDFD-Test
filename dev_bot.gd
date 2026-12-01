@@ -102,7 +102,6 @@ func import_glb(bytes: PackedByteArray, persist: bool = true) -> String:
 		animation_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR if action in LOOPS else Animation.LOOP_NONE
 	if profile.get("hairVertexColors", false) == true:
 		enable_hair_vertex_colors(model)
-	enable_baked_maps(state, json.get("materials", []))
 	var bundle := PackedScene.new()
 	var pack_error := bundle.pack(model)
 	model.free()
@@ -117,23 +116,6 @@ func import_glb(bytes: PackedByteArray, persist: bool = true) -> String:
 	personality = profile_index
 	height = model_height
 	return ""
-
-static func enable_baked_maps(state: GLTFState, descriptors: Array) -> void:
-	# Godot may retain the occlusion texture while ignoring its glTF UV set.
-	var materials := state.get_materials()
-	for index in mini(materials.size(), descriptors.size()):
-		var descriptor = descriptors[index]
-		if not descriptor is Dictionary:
-			continue
-		var occlusion = descriptor.get("occlusionTexture")
-		var material := materials[index] as BaseMaterial3D
-		if not occlusion is Dictionary or material == null or material.ao_texture == null:
-			continue
-		var texture_transform = occlusion.get("extensions", {}).get("KHR_texture_transform", {})
-		if texture_transform.get("texCoord", occlusion.get("texCoord", 0)) == 1:
-			material.ao_enabled = true
-			material.ao_on_uv2 = true
-			material.ao_light_affect = 0.35
 
 static func enable_hair_vertex_colors(model: Node) -> void:
 	# The runtime glTF importer retains COLOR_0 but does not enable it on these materials.
