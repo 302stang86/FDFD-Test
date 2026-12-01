@@ -416,7 +416,10 @@ func choose_action(bot: CharacterBody3D, state: BotState, visible: bool) -> Stri
 func visible_target(bot: CharacterBody3D, state: BotState) -> CharacterBody3D:
 	var candidates: Array = arena.bots.duplicate()
 	if state.team != 0:
-		candidates.append(arena.player)
+		if arena.player.collision_layer != 0:
+			candidates.append(arena.player)
+		if arena.online_coop and is_instance_valid(arena.opponent) and arena.opponent.collision_layer != 0:
+			candidates.append(arena.opponent)
 	var best: CharacterBody3D
 	var best_distance := 31.0
 	state.visible_count = 0
