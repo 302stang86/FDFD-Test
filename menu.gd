@@ -987,7 +987,7 @@ func play_match(replacement: DEV_BOT = null) -> void:
 	hide()
 	add_child(arena)
 
-func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, arena_id: int) -> void:
+func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, arena_id: int, coop: bool, difficulty: int) -> void:
 	if is_instance_valid(arena):
 		lobby.leave_match()
 		return
@@ -1001,6 +1001,8 @@ func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, a
 	apply_aim_settings()
 	arena.online_client = JavaScriptBridge.get_interface("fieldDayRooms")
 	arena.online_host = host
+	arena.online_coop = coop
+	arena.difficulty = difficulty
 	arena.opponent_skin = opponent_skin
 	arena.marker_id = markers.selected
 	arena.map_id = clampi(arena_id, 0, 2) if map_layout.is_empty() else 3
