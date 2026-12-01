@@ -20,10 +20,10 @@ const MAP_LAYOUT := preload("res://map_layout.gd")
 const STREET_PROPS := preload("res://street_props.gd")
 const PARTS := MAP_LAYOUT.PARTS
 const TOP_LEVEL := PARTS.STORY_HEIGHT * PARTS.STORY_COUNT
-const OUTLINE_LABELS := {"draw_floor": "Draw custom floor", "draw_roof": "Draw custom roof", "draw_pond": "Draw pond"}
+const OUTLINE_LABELS := {"draw_floor": "Draw custom floor", "draw_roof": "Draw custom roof", "draw_pond": "Draw pond", "draw_fill": "Draw image fill"}
 const URBAN_BORDER := preload("res://urban_border.gd")
 var categories := {
-	"Terrain & trees": ["draw_pond", "shore_grass", "shore_reeds", "shore_flowers", "grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak"],
+	"Terrain & trees": ["draw_pond", "draw_fill", "shore_grass", "shore_reeds", "shore_flowers", "grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak"],
 	"Building pieces": ["build_wall", "build_doorway", "build_window", "build_collapsed", "draw_floor", "draw_roof", "build_floor", "build_roof", "build_straight_stairs", "build_l_stairs", "build_ramp"],
 	"Cover & barriers": ["crate", "brick_wall_low", "concrete_wall_tall", "jersey_barrier", "crowd_barricade", "bollard", "wood_fence", "chain_link_fence", "sawhorse", "barrel", "traffic_cone", "rubble_heap"],
 	"Vehicles": ["sedan", "pickup", "box_truck", "car_wreck", "flatbed", "box_truck_climb"],
@@ -110,6 +110,11 @@ var snap_pick: OptionButton
 var stack_check: CheckBox
 var view_button: Button
 var props_box: VBoxContainer
+var dev_images := false
+var image_buttons: HFlowContainer
+var image_dialog: FileDialog
+var image_targets: Array[Dictionary] = []
+var web_image_callback: JavaScriptObject
 var prop_title: Label
 var spin := {}
 var style_pick: OptionButton
@@ -467,6 +472,17 @@ func build_ui() -> void:
 	prop_title.text = "Nothing selected"
 	prop_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props_box.add_child(prop_title)
+	if dev_images:
+		image_buttons = HFlowContainer.new()
+		props_box.add_child(image_buttons)
+		add_button(image_buttons, "Image fill…", choose_image_fill)
+		add_button(image_buttons, "Clear image", clear_image_fill)
+		image_dialog = FileDialog.new()
+		image_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		image_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		image_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Images"])
+		image_dialog.file_selected.connect(read_image_fill)
+		add_child(image_dialog)
 	for entry in [["x", "X", -map_half, map_half, 0.25], ["z", "Z", -map_half, map_half, 0.25], ["y", "Height", 0.0, 12.0, 0.05], ["r", "Rotation", -360.0, 360.0, 1.0], ["pitch", "Pitch", -89.0, 89.0, 1.0], ["roll", "Roll", -89.0, 89.0, 1.0], ["length", "Length", 0.5, 24.0, 0.25], ["s", "Scale", 0.3, 3.0, 0.05]]:
 		var row := HBoxContainer.new()
 		props_box.add_child(row)
@@ -618,6 +634,8 @@ func fill_palette(index: int) -> void:
 	palette_list.clear()
 	var category: String = category_pick.get_item_text(index)
 	for id in categories[category]:
+		if id == "draw_fill" and not dev_images:
+			continue
 		palette_list.add_item(OUTLINE_LABELS[id] if OUTLINE_LABELS.has(id) else STREET_PROPS.label_of(id)[0])
 		palette_list.set_item_metadata(palette_list.item_count - 1, id)
 
@@ -645,6 +663,7 @@ func set_tool(name: String) -> void:
 		"wall": set_status("Click to add wall points (they snap to other walls so corners connect). Enter / right-click to finish. Click the first point to close a loop.")
 		"road": set_status("Click to lay road points. Enter / right-click to finish. Roads that touch get crosswalks automatically.")
 		"intersection": set_status("Click to drop a 4-way intersection (two crossing roads using the road settings).")
+		"draw_fill": set_status("Draw an outline, then use Image fill to apply a picture.")
 		"draw_pond": set_status("Click shoreline corners. Press Enter or click the first corner to finish the pond.")
 		"draw_floor", "draw_roof": set_status("Choose a story, then click corners at wall ends. Press Enter or click the first corner to finish.")
 		"place": set_status("Click to place. Q/E rotate, PageUp/PageDown height, right-click or Esc to stop.")
@@ -832,7 +851,7 @@ func placement_height(at: Vector2, excluded: Array) -> float:
 	return surface_height(at, excluded) if stack_on else 0.0
 
 func outline_snap(point: Vector2) -> Vector2:
-	if tool == "draw_pond":
+	if tool in ["draw_pond", "draw_fill"]:
 		return snap_value(point)
 	var closest := snap_value(point)
 	var best := 1.0
@@ -1155,6 +1174,8 @@ func selection_changed() -> void:
 		return
 	suppress_ui = true
 	var has := not selection.is_empty()
+	if image_buttons != null:
+		image_buttons.visible = selection.any(func(index: int): return entities[index].get("k") in ["slab", "pond"])
 	for key in spin:
 		spin[key][0].visible = false
 	style_pick.visible = false
@@ -1186,7 +1207,7 @@ func selection_changed() -> void:
 		elif kind == "pond":
 			prop_title.text = "Pond (%d points)%s" % [entity["p"].size(), extra]
 		elif kind == "slab":
-			prop_title.text = ("Custom roof" if entity["t"] == "roof" else "Custom floor") + extra
+			prop_title.text = {"roof": "Custom roof", "floor": "Custom floor", "fill": "Image fill"}[entity["t"]] + extra
 			spin["y"][0].visible = true
 			spin["y"][1].value = float(entity.get("y", 0.0))
 		elif kind == "wall":
@@ -1217,6 +1238,84 @@ func selection_changed() -> void:
 		closed_check.text = "Closed loop"
 	info.text = "%d objects on the map" % entities.size()
 	suppress_ui = false
+
+func choose_image_fill() -> void:
+	if not dev_images:
+		return
+	image_targets.assign(selection.map(func(index: int): return entities[index]).filter(func(e: Dictionary): return e.get("k") in ["slab", "pond"]))
+	if image_targets.is_empty():
+		return
+	if not OS.has_feature("web"):
+		image_dialog.popup_centered_ratio(0.7)
+		return
+	web_image_callback = JavaScriptBridge.create_callback(read_web_image_fill)
+	var window := JavaScriptBridge.get_interface("window")
+	window.fdfdChooseMapImage = web_image_callback
+	JavaScriptBridge.eval("""
+		(() => {
+			const receive = window.fdfdChooseMapImage;
+			delete window.fdfdChooseMapImage;
+			const input = document.createElement('input');
+			input.type = 'file';
+			input.accept = '.png,.jpg,.jpeg,.webp';
+			input.onchange = async () => {
+				const file = input.files?.[0];
+				if (!file) return;
+				if (file.size > 8 * 1024 * 1024) {
+					receive(null, '');
+					return;
+				}
+				try { receive(new Uint8Array(await file.arrayBuffer()), file.name.split('.').pop()); }
+				catch { receive(null, ''); }
+			};
+			input.click();
+		})()
+	""", true)
+
+func read_web_image_fill(args: Array) -> void:
+	if args.size() != 2 or args[0] == null or not JavaScriptBridge.is_js_buffer(args[0]):
+		set_status("Choose a PNG, JPG or WebP image under 8 MB.")
+		return
+	apply_image_fill(JavaScriptBridge.js_buffer_to_packed_byte_array(args[0]), String(args[1]))
+
+func read_image_fill(path: String) -> void:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() > MAP_LAYOUT.IMAGE_FILL.MAX_INPUT:
+		set_status("Choose a PNG, JPG or WebP image under 8 MB.")
+		return
+	apply_image_fill(file.get_buffer(file.get_length()), path.get_extension())
+
+func apply_image_fill(bytes: PackedByteArray, extension: String) -> void:
+	if not dev_images or image_targets.is_empty():
+		return
+	var encoded := MAP_LAYOUT.IMAGE_FILL.from_upload(bytes, extension)
+	if encoded.is_empty():
+		set_status("Could not open the image. Choose a PNG, JPG or WebP under 8 MB.")
+		return
+	var indices: Array[int] = []
+	for index in entities.size():
+		if image_targets.any(func(entity: Dictionary): return is_same(entity, entities[index])):
+			indices.append(index)
+	image_targets.clear()
+	if indices.is_empty():
+		return
+	checkpoint()
+	for index in indices:
+		entities[index]["image_fill"] = encoded
+		rebuild_entity(index)
+	set_status("Image fill applied.")
+
+func clear_image_fill() -> void:
+	if not dev_images:
+		return
+	var indices := selection.filter(func(index: int): return entities[index].has("image_fill"))
+	if indices.is_empty():
+		return
+	checkpoint()
+	for index in indices:
+		entities[index].erase("image_fill")
+		rebuild_entity(index)
+	set_status("Image fill cleared.")
 
 func property_changed(key: String, value) -> void:
 	if suppress_ui or selection.is_empty():
@@ -1518,7 +1617,7 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 	match tool:
 		"select": begin_select(mouse, event)
 		"place": place_here()
-		"wall", "road", "draw_floor", "draw_roof", "draw_pond": add_draft_point(mouse)
+		"wall", "road", "draw_floor", "draw_roof", "draw_pond", "draw_fill": add_draft_point(mouse)
 		"border": click_border(mouse)
 		"intersection": drop_intersection()
 
@@ -1794,6 +1893,8 @@ func finish_draft(commit: bool, closed := false) -> void:
 			entity["y"] = minf(build_level, building_max_height(entity))
 		elif tool == "draw_pond":
 			entity = {"k": "pond", "p": points}
+		elif tool == "draw_fill" and dev_images:
+			entity = {"k": "slab", "t": "fill", "p": points, "y": 0.0}
 		elif outline:
 			entity = {"k": "slab", "t": "roof" if tool == "draw_roof" else "floor", "p": points, "y": build_level}
 		else:
