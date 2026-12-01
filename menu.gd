@@ -22,8 +22,7 @@ const CHEAT_OPTIONS := {
 	"fast_reload": "Instant reload",
 }
 const ROSTER := preload("res://character_roster.gd")
-const MARKERS := ["Semi-auto rifle", "Sniper-style marker", "Paint grenade launcher"]
-const DESCRIPTIONS := ["Rapid fire · slow reload", "Slow fire · fast reload", "Slow fire · moderate reload · area splash"]
+const MARKER_CATALOG := preload("res://marker_catalog.gd")
 
 var home: VBoxContainer
 var account_button: Button
@@ -192,11 +191,11 @@ func _ready() -> void:
 	personality_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	outfits.select(saved_option("outfit", 5, outfits.item_count))
 	home = drawer_views["Marker"]
-	markers = picker("Paintball marker", MARKERS)
+	markers = picker("Paintball marker", MARKER_CATALOG.NAMES)
 	markers.select(saved_option("marker", 0, markers.item_count))
-	description = add_label(DESCRIPTIONS[markers.selected])
+	description = add_label(MARKER_CATALOG.description(markers.selected))
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	markers.item_selected.connect(func(index: int): description.text = DESCRIPTIONS[index])
+	markers.item_selected.connect(func(index: int): description.text = MARKER_CATALOG.description(index))
 	home = drawer_views["Paint & Aim"]
 	build_aim_controls()
 	home = drawer_views["Arena"]
@@ -863,7 +862,7 @@ func rotate_showcase(event: InputEvent) -> void:
 		stage.accept_event()
 
 func show_help() -> void:
-	show_info("How to play", "Click the arena to capture the mouse and start the countdown.\n\nSee Settings → Controls for movement, jump, crouch, door, and menu keys. Walk toward a ladder to climb, use forward and back to move on it, and press jump to let go.\n\nThe default mouse controls are left-click to fire and right-click to aim. Change them under Controls → Mouse / Trackpad, or assign keyboard alternatives in Controls. Your marker reloads automatically when empty. Tag every opponent to win. In team matches, teammates have teal diamonds. Timed matches count hits without elimination.\n\nFor mobile, turn on Mobile controls in Settings and rotate to landscape. Move with the left stick and drag the right side to look. Hold either FIRE button to keep firing through automatic reloads. DOOR appears when you can open or close a nearby door.\n\nEsc releases the mouse.")
+	show_info("How to play", "Click the arena to capture the mouse and start the countdown.\n\nSee Settings → Controls for movement, jump, crouch, door, and menu keys. Walk toward a ladder to climb, use forward and back to move on it, and press jump to let go.\n\nThe default mouse controls are left-click to fire and right-click to aim. Change them under Controls → Mouse / Trackpad, or assign keyboard alternatives in Controls. Your marker reloads automatically when empty. Tag every opponent to win. In team matches, teammates have teal diamonds. Timed matches count hits without elimination.\n\nFor mobile, turn on Mobile controls in Settings and rotate to landscape. Move with the left stick and drag the right side to look. Use either FIRE button. Tap a semi-auto for one shot or hold for three. One press on the compact auto fires the current magazine. DOOR appears when you can open or close a nearby door.\n\nEsc releases the mouse.")
 
 func show_info(title: String, body: String) -> void:
 	var dialog := AcceptDialog.new()
