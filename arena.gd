@@ -122,6 +122,14 @@ var online_client: JavaScriptObject
 var online_host := false
 var online_coop := false
 var coop_slots: Array[CharacterBody3D] = []
+var coop_positions: Array[Vector3] = []
+var coop_round := 1
+var coop_wins := 0
+var coop_losses := 0
+var coop_round_result := 0
+var coop_break_left := 0.0
+const COOP_WIN_TARGET := 3
+const COOP_BREAK_SECONDS := 3.0
 var opponent_skin := 0
 var opponent: CharacterBody3D
 var online_send_left := 0.0
@@ -483,7 +491,7 @@ func start_match() -> void:
 		show_match_result("This arena needs more open space to spawn all players.")
 		return
 	clear_paintballs()
-	if player_respawn_left > 0.0:
+	if player_respawn_left > 0.0 or (online_coop and player.collision_layer == 0):
 		player.collision_layer = player_collision_layer
 		marker_view.show()
 	player_respawn_left = 0.0
@@ -506,6 +514,9 @@ func start_match() -> void:
 		skins.erase(dev_bot.slot)
 		skins.push_front(dev_bot.slot)
 	if online_client != null:
+		if is_instance_valid(opponent):
+			opponent.collision_layer = 0
+			opponent.queue_free()
 		opponent = actor(locations[1], true, 0 if online_coop else 1, opponent_skin)
 		if online_coop:
 			opponent.set_meta("team", 0)
@@ -561,6 +572,8 @@ func start_match() -> void:
 		online_client.send(JSON.stringify({"l": true, "a": [time_of_day, weather]}))
 
 func coop_spawn_points() -> Array[Vector3]:
+	if not coop_positions.is_empty():
+		return coop_positions
 	var clear := clear_spawn_points(true)
 	if clear.size() < 4:
 		return []
@@ -578,6 +591,7 @@ func coop_spawn_points() -> Array[Vector3]:
 		var local := points[0]
 		points[0] = points[1]
 		points[1] = local
+	coop_positions = points
 	return points
 
 func duel_spawn_points() -> Array[Vector3]:
@@ -655,6 +669,15 @@ func _physics_process(delta: float) -> void:
 		return
 	if touch != null and touch.consume("MENU"):
 		return_from_loss()
+		return
+	if online_coop and coop_round_result != 0:
+		if online_host:
+			coop_break_left -= delta
+			if coop_break_left <= 0.0:
+				coop_round += 1
+				coop_round_result = 0
+				start_match()
+		update_hud()
 		return
 	if countdown_left > 0.0:
 		countdown_left = maxf(0.0, countdown_left - delta)
@@ -865,7 +888,7 @@ func update_online_duel(delta: float) -> void:
 		elif online_conditions_received:
 			outgoing["l"] = true
 		if online_coop and online_host:
-			outgoing["c"] = coop_snapshot(0)
+			outgoing["c"] = coop_snapshot()
 		online_client.send(JSON.stringify(outgoing))
 	var pose = packet.get("p")
 	if pose is Array and pose.size() == 6:
@@ -884,20 +907,20 @@ func update_online_duel(delta: float) -> void:
 	if online_coop:
 		if online_host:
 			var result := 1 if remaining_opponents() == 0 else (-1 if health <= 0 and int(opponent.get_meta("health")) <= 0 else 0)
-			if result != 0:
-				online_client.send(JSON.stringify({"c": coop_snapshot(result)}))
-			if result != 0:
-				finish_coop(result)
+			if result != 0 and coop_round_result == 0:
+				record_coop_round(result)
+				online_client.send(JSON.stringify({"c": coop_snapshot()}))
+				finish_coop_if_decided()
 				return
 		else:
 			apply_coop_snapshot(packet.get("c"), delta)
-			if not outcome.is_empty():
+			if not outcome.is_empty() or coop_round_result != 0:
 				return
 			play_remote_bot_shots(packet.get("b", []))
 	if not online_coop and bool(packet.get("w", false)):
 		show_match_result("You win!")
 		return
-	if countdown_left > 0.0:
+	if countdown_left > 0.0 or coop_round_result != 0:
 		return
 	for shot in packet.get("s", []):
 		var from := Vector3(shot[0], shot[1], shot[2])
@@ -906,7 +929,7 @@ func update_online_duel(delta: float) -> void:
 		if marker >= 0 and marker < PROJECTILE_SPEEDS.size() and from.distance_to(opponent_target) < 4.0 and to.distance_to(from) <= 75.0:
 			launch_paintball(from, to, opponent.get_rid(), 0 if online_coop else 1, marker)
 
-func coop_snapshot(result: int) -> Array:
+func coop_snapshot() -> Array:
 	var slots := []
 	for bot in coop_slots:
 		if not is_instance_valid(bot) or not bots.has(bot):
@@ -915,11 +938,20 @@ func coop_snapshot(result: int) -> Array:
 		var state = bot_ai.states[bot]
 		slots.append([bot.position.x, bot.position.y, bot.position.z, state.facing.x, state.facing.z,
 			Vector2(bot.velocity.x, bot.velocity.z).length(), int(bot.get_meta("crouched", false))])
-	return [slots, health, int(opponent.get_meta("health")), result]
+	return [slots, health, int(opponent.get_meta("health")), coop_round_result, coop_round, coop_wins, coop_losses]
 
 func apply_coop_snapshot(packet, delta: float) -> void:
-	if not packet is Array or packet.size() != 4 or not packet[0] is Array or packet[0].size() != 2:
+	if not packet is Array or packet.size() != 7 or not packet[0] is Array or packet[0].size() != 2:
 		return
+	var incoming_round := int(packet[4])
+	if incoming_round < coop_round:
+		return
+	if incoming_round > coop_round:
+		coop_round = incoming_round
+		coop_round_result = 0
+		start_match()
+	coop_wins = int(packet[5])
+	coop_losses = int(packet[6])
 	var next_health := clampi(int(packet[2]), 0, MAX_HEALTH + 4)
 	if next_health != health:
 		health = next_health
@@ -945,13 +977,27 @@ func apply_coop_snapshot(packet, delta: float) -> void:
 			set_bot_crouch(bot, bool(data[6]))
 			bot.get_meta("paint_sprite").update_motion(Vector3(data[3], 0, data[4]), float(data[5]), delta)
 	var result := int(packet[3])
-	if result in [-1, 1]:
-		finish_coop(result)
+	if result != 0 and coop_round_result == 0:
+		coop_round_result = result
+		clear_paintballs()
+		finish_coop_if_decided()
 
-func finish_coop(result: int) -> void:
-	show_match_result("Co-op victory! Both bots tagged out." if result == 1 else "Co-op defeat. Both players tagged out.")
+func record_coop_round(result: int) -> void:
+	coop_round_result = result
+	if result == 1:
+		coop_wins += 1
+	else:
+		coop_losses += 1
+	coop_break_left = COOP_BREAK_SECONDS
+	clear_paintballs()
+
+func finish_coop_if_decided() -> void:
+	if coop_wins >= COOP_WIN_TARGET or coop_losses >= COOP_WIN_TARGET:
+		var title := "Co-op victory!" if coop_wins >= COOP_WIN_TARGET else "Co-op defeat."
+		show_match_result("%s\nPlayers %d – %d Bots" % [title, coop_wins, coop_losses])
 
 func eliminate_coop_player() -> void:
+	player_collision_layer = player.collision_layer
 	player.collision_layer = 0
 	player.velocity = Vector3.ZERO
 	marker_view.hide()
@@ -1458,6 +1504,8 @@ func update_hud() -> void:
 		message = "Click the arena to start the countdown." if countdown_left > 0.0 and online_client == null else "Click the arena to capture the mouse."
 	if online_coop and health <= 0 and outcome.is_empty():
 		message = "Tagged out · Your teammate is still playing"
+	if online_coop and coop_round_result != 0 and outcome.is_empty():
+		message = ("Round won" if coop_round_result == 1 else "Round lost") + " · Next round shortly"
 	var status := "Reloading" if reload > 0 else "%d / %d paintballs" % [ammo, magazine_size()]
 	if player.get_meta("rapid_fire", false):
 		status += "   |   Rapid fire ×2"
@@ -1482,7 +1530,7 @@ func update_hud() -> void:
 			hint = ("HIDDEN   " + hint).strip_edges()
 		if not hint.is_empty():
 			message = hint if message.is_empty() else message + "   " + hint
-	var summary := ("Co-op · Bots left: %d" % remaining_opponents() if online_coop else "Online Duel") if online_client != null else "Opponents: %d" % remaining_opponents()
+	var summary := ("Round %d/5 · Players %d – %d Bots · %d bots left" % [coop_round, coop_wins, coop_losses, remaining_opponents()] if online_coop else "Online Duel") if online_client != null else "Opponents: %d" % remaining_opponents()
 	if timed_match:
 		var seconds := ceili(time_left)
 		summary = "%d:%02d   |   Hits: %d – %d" % [floori(seconds / 60.0), seconds % 60, team_hits[0], team_hits[1]]
