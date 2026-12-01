@@ -2,7 +2,10 @@ extends Node3D
 
 const HIP := Vector3(0.33, -0.305, -0.44)
 const AIM := Vector3(0.035, -0.225, -0.49)
-const KICK := [0.055, 0.11, 0.145]
+const KICK := [0.055, 0.11, 0.145, 0.041, 0.061, 0.12, 0.031]
+const MODEL_IDS := [0, 1, 2, 0, 0, 0, 0]
+const MODEL_TINT := [Color.WHITE, Color.WHITE, Color.WHITE, Color("#53676e"),
+	Color("#63724d"), Color("#806148"), Color("#496d63")]
 
 var muzzle: Marker3D
 var kind := 0
@@ -30,9 +33,16 @@ func build(marker: int, outfit_tint: Color) -> void:
 	position = HIP
 	muzzle = Marker3D.new()
 	add_child(muzzle)
-	var model := part(MARKER_MESHES[kind], VIEW_OFFSET[kind], null)
-	model.scale = Vector3.ONE * VIEW_SCALE[kind]
-	muzzle.position = model.position + BARREL_TIP[kind] * VIEW_SCALE[kind] + Vector3(0, 0, -0.007)
+	var family: int = MODEL_IDS[kind]
+	var finish := material(MODEL_TINT[kind], 0.45, 0.72) if kind >= 3 else null
+	var model := part(MARKER_MESHES[family], VIEW_OFFSET[family], finish)
+	model.scale = Vector3.ONE * VIEW_SCALE[family]
+	model.scale.z *= [1.0, 1.0, 1.0, 0.70, 0.88, 0.85, 1.07][kind]
+	muzzle.position = model.position + BARREL_TIP[family] * model.scale + Vector3(0, 0, -0.007)
+	if kind == 6:
+		tube(muzzle.position + Vector3.BACK * 0.19, muzzle.position, 0.040, finish)
+	elif kind == 5:
+		box(Vector3(0, -0.025, -0.30), Vector3(0.14, 0.095, 0.20), finish)
 	build_hands()
 
 func reset_motion() -> void:
