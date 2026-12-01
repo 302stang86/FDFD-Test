@@ -1,5 +1,6 @@
 extends RefCounted
 
+const IMAGE_FILL := preload("res://map_image_fill.gd")
 const WALK_BARRIER := 1 << 18
 const HEIGHT := 30.0
 const PLANTS := {"shore_grass": "Tall shoreline grass", "shore_reeds": "Shoreline reeds", "shore_flowers": "Shoreline wildflowers"}
@@ -10,13 +11,14 @@ static func outline(entity: Dictionary) -> PackedVector2Array:
 		points.append(Vector2(p[0], p[1]))
 	return points
 
-static func build(points: PackedVector2Array) -> StaticBody3D:
+static func build(points: PackedVector2Array, image: Texture2D = null) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = WALK_BARRIER
 	body.collision_mask = 0
 	var triangulated := Geometry2D.triangulate_polygon(points)
 	if triangulated.is_empty():
 		return body
+	var rect := IMAGE_FILL.bounds(points)
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for index in range(0, triangulated.size(), 3):
@@ -24,6 +26,7 @@ static func build(points: PackedVector2Array) -> StaticBody3D:
 		for j in [0, 1, 2]:
 			var point := points[triangulated[index + j]]
 			var pos := Vector3(point.x, 0.035, point.y)
+			surface.set_uv(IMAGE_FILL.uv(point, rect))
 			surface.add_vertex(pos)
 			vertices.append(pos - Vector3.UP)
 			vertices.append(pos + Vector3.UP * HEIGHT)
@@ -38,6 +41,9 @@ static func build(points: PackedVector2Array) -> StaticBody3D:
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://pond_surface.gdshader")
+	if image != null:
+		material.set_shader_parameter("image_fill", image)
+		material.set_shader_parameter("use_image_fill", true)
 	water.material_override = material
 	body.add_child(water)
 	return body
