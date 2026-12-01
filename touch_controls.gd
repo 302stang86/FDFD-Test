@@ -57,10 +57,6 @@ func set_door_available(available: bool) -> void:
 func held(action: String) -> bool:
 	return fingers.values().has(action)
 
-func firing() -> bool:
-	var tapped := presses.erase("FIRE")
-	return tapped or held("FIRE_LEFT") or held("FIRE_RIGHT")
-
 func consume(action: String) -> bool:
 	return presses.erase(action)
 
