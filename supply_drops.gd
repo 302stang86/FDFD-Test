@@ -170,6 +170,8 @@ func closest_collector(pickup: PICKUP, bodies: Array[CharacterBody3D], space: Ph
 	var closest: CharacterBody3D
 	var best := PICKUP.COLLECT_RADIUS * PICKUP.COLLECT_RADIUS
 	for body in bodies:
+		if arena.online_coop and (body.collision_layer == 0 or (body != arena.player and body != arena.opponent)):
+			continue
 		if body == arena.player and arena.player_respawn_left > 0.0:
 			continue
 		if body == arena.opponent and not arena.has_opponent_pose:
