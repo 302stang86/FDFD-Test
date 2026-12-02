@@ -22,8 +22,8 @@ const WALLS := {
 	"hedge": {"label": "Hedge", "h": 1.1, "t": 0.8, "color": "#3b6b34", "cap": "#2f5a2b"},
 	"jersey": {"label": "Jersey barriers", "h": 0.85, "t": 0.6, "color": "#a9a8a2", "cap": "#a9a8a2", "model": true},
 	"build_wall": {"label": "Building wall", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
-	"build_doorway": {"label": "Building doorway", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
-	"build_window": {"label": "Window wall (paint passes)", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
+	"build_doorway": {"label": "Open doorway", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
+	"build_window": {"label": "Open window wall", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
 	"build_collapsed": {"label": "Partially collapsed brick", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
 }
 const ROADS := {
@@ -172,6 +172,8 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 	var image := IMAGE_FILL.texture(entity.get("image_fill"))
 	var rect := IMAGE_FILL.bounds(points)
 	var thickness := Vector3.UP * 0.18
+	var edges := SurfaceTool.new()
+	edges.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var body := StaticBody3D.new()
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -188,7 +190,7 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 		if decal:
 			continue
 		for j in [2, 1, 0]:
-			surface.add_vertex(corners[j] - thickness)
+			edges.add_vertex(corners[j] - thickness)
 		var shape := ConvexPolygonShape3D.new()
 		shape.points = hull
 		var collider := CollisionShape3D.new()
@@ -199,7 +201,7 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 		var next := points[(index + 1) % points.size()]
 		var b := Vector3(next.x, level, next.y)
 		for vertex in [a, a - thickness, b, b, a - thickness, b - thickness]:
-			surface.add_vertex(vertex)
+			edges.add_vertex(vertex)
 	surface.generate_normals()
 	var material := StandardMaterial3D.new()
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -209,8 +211,14 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 		material.albedo_texture = image
 	var mesh := MeshInstance3D.new()
 	mesh.mesh = surface.commit()
-	mesh.material_override = material
+	mesh.material_override = material if decal or image != null else PARTS.building_material(material.albedo_color)
 	body.add_child(mesh)
+	if not decal:
+		edges.generate_normals()
+		var fascia := MeshInstance3D.new()
+		fascia.mesh = edges.commit()
+		fascia.material_override = PARTS.building_material(material.albedo_color.darkened(0.22) if image == null else Color("#6b6964"))
+		body.add_child(fascia)
 	parent.add_child(body)
 
 func solid(parent: Node3D, at: Vector3, yaw: float, size: Vector3, color: Color, alpha := 1.0, mesh_size := Vector3.ZERO) -> StaticBody3D:
@@ -272,6 +280,8 @@ func build_wall(parent: Node3D, entity: Dictionary) -> void:
 		var body := solid(parent, Vector3(middle.x, base + height / 2.0, middle.y), yaw, Vector3(thick, height, length + thick),
 			color, 0.4 if glass else 1.0)
 		if not glass:
+			var wall_mesh := body.get_child(1) as MeshInstance3D
+			wall_mesh.material_override = PARTS.building_material(color)
 			var top := MeshInstance3D.new()
 			var top_mesh := BoxMesh.new()
 			top_mesh.size = Vector3(thick * 1.12, 0.07, length + thick * 1.12)
