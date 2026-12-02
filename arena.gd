@@ -1,5 +1,6 @@
 extends Node3D
 
+const TRAVERSAL := preload("res://arena_traversal.gd")
 const SPEED := 5.0
 const CROUCH_SPEED := 2.65
 const STANDING_HEIGHT := 1.5
@@ -751,7 +752,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		player.velocity.x = movement.x
 		player.velocity.z = movement.z
-		player.velocity.y -= 12.0 * delta
+		player.velocity.y -= TRAVERSAL.GRAVITY * delta
 		if crouched:
 			coyote_left = 0.0
 			jump_buffer_left = 0.0
@@ -759,9 +760,10 @@ func _physics_process(delta: float) -> void:
 			coyote_left = COYOTE_SECONDS if player.is_on_floor() else maxf(0.0, coyote_left - delta)
 			jump_buffer_left = JUMP_BUFFER_SECONDS if jump_pressed else maxf(0.0, jump_buffer_left - delta)
 			if coyote_left > 0.0 and jump_buffer_left > 0.0:
-				player.velocity.y = 3.3
+				player.velocity.y = TRAVERSAL.JUMP_SPEED
 				coyote_left = 0.0
 				jump_buffer_left = 0.0
+		TRAVERSAL.step_up(player, delta)
 	player.move_and_slide()
 	var aiming := (touch.held("AIM") if touch != null else (Input.is_mouse_button_pressed(pointer_settings.aim) or key_held("aim"))) and reload <= 0.0
 	var reload_progress := 1.0 - reload / float(RELOAD_TIMES[marker_id]) if reload > 0.0 else 0.0
