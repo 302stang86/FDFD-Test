@@ -2,6 +2,7 @@ extends RefCounted
 
 const LEAF_BARRIER := 1 << 17
 const LADDER := preload("res://ladder.gd")
+const BUILDING_SURFACE := preload("res://building_surface.gdshader")
 const STORY_HEIGHT := 2.5
 const STORY_COUNT := 4
 const WINDOW_BARRIER := 1 << 19
@@ -18,7 +19,7 @@ const LABELS := {
 	"rubble_tile": "Rubble patch (4 × 4 m)",
 	"tree_sapling": "Small sapling", "tree_birch": "Birch", "tree_maple": "Maple",
 	"tree_pine": "Tall pine", "tree_oak": "Large oak",
-	"build_wall": "Wall (4 m)", "build_doorway": "Open doorway wall (4 m)",
+	"build_wall": "Wall (4 m)", "build_doorway": "Open doorway",
 	"build_window": "Open window wall", "build_collapsed": "Partially collapsed brick wall",
 	"build_straight_stairs": "Straight stairs (one story)", "build_l_stairs": "L-shaped stairs (one story)",
 	"build_ramp": "Ramp (one story)",
@@ -40,7 +41,7 @@ static func build(id: String, width := 4.0) -> Node3D:
 				var height := 0.08 if id == "rubble_tile" else 0.016
 				block(root, Vector3(x, 0.037, z), Vector3(0.14 + index % 4 * 0.045, height, 0.12 + index % 3 * 0.05), palette.lightened(index % 3 * 0.075), false)
 		"build_wall":
-			block(root, Vector3(0, STORY_HEIGHT / 2, 0), Vector3(width, STORY_HEIGHT, 0.24), Color("#947a66"), true)
+			block(root, Vector3(0, STORY_HEIGHT / 2, 0), Vector3(width, STORY_HEIGHT, 0.24), Color("#947a66"), true, true)
 		"build_doorway", "build_window":
 			build_open_wall(root, id, width)
 		"build_collapsed":
@@ -50,14 +51,14 @@ static func build(id: String, width := 4.0) -> Node3D:
 		"build_l_stairs":
 			var half := STORY_HEIGHT / 2
 			build_flight(root, Vector3.ZERO, Vector3(0, half, -2.8), 7)
-			block(root, Vector3(0, half - 0.09, -3.5), Vector3(1.4, 0.18, 1.4), Color("#847a6d"), true)
+			block(root, Vector3(0, half - 0.09, -3.5), Vector3(1.4, 0.18, 1.4), Color("#847a6d"), true, true)
 			build_flight(root, Vector3(0.7, half, -3.5), Vector3(3.5, STORY_HEIGHT, -3.5), 7)
 		"build_ramp":
 			build_flight(root, Vector3.ZERO, Vector3(0, STORY_HEIGHT, -5.0), 0)
 		"build_floor":
-			block(root, Vector3(0, 0.09, 0), Vector3(4, 0.18, 4), Color("#847a6d"), true)
+			block(root, Vector3(0, 0.09, 0), Vector3(4, 0.18, 4), Color("#847a6d"), true, true)
 		"build_roof":
-			block(root, Vector3(0, 0.12, 0), Vector3(4, 0.24, 4), Color("#515c65"), true)
+			block(root, Vector3(0, 0.12, 0), Vector3(4, 0.24, 4), Color("#515c65"), true, true)
 		"tree_oak":
 			build_oak(root)
 		_:
@@ -89,10 +90,10 @@ static func build(id: String, width := 4.0) -> Node3D:
 				display(root, canopy, Vector3(spread, h * (0.56 + index * 0.10), 0), leaf.lightened(index * 0.09))
 	return root
 
-static func block(root: StaticBody3D, point: Vector3, size: Vector3, color: Color, solid: bool) -> void:
+static func block(root: StaticBody3D, point: Vector3, size: Vector3, color: Color, solid: bool, architectural := false) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	display(root, mesh, point, color)
+	display(root, mesh, point, color, architectural)
 	if solid:
 		var shape := BoxShape3D.new()
 		shape.size = size
@@ -101,15 +102,21 @@ static func block(root: StaticBody3D, point: Vector3, size: Vector3, color: Colo
 		collider.shape = shape
 		root.add_child(collider)
 
-static func display(root: Node3D, mesh: Mesh, point: Vector3, color: Color) -> void:
+static func display(root: Node3D, mesh: Mesh, point: Vector3, color: Color, architectural := false) -> void:
 	var piece := MeshInstance3D.new()
 	piece.position = point
 	piece.mesh = mesh
 	var surface := StandardMaterial3D.new()
 	surface.albedo_color = color
 	surface.roughness = 0.92
-	piece.material_override = surface
+	piece.material_override = building_material(color) if architectural else surface
 	root.add_child(piece)
+
+static func building_material(color: Color) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = BUILDING_SURFACE
+	material.set_shader_parameter("surface_color", color)
+	return material
 
 static func build_open_wall(root: StaticBody3D, id: String, width: float) -> void:
 	var is_window := id == "build_window"
@@ -119,16 +126,28 @@ static func build_open_wall(root: StaticBody3D, id: String, width: float) -> voi
 	var side := (width - opening) / 2.0
 	var color := Color("#947a66")
 	for sign_value in [-1.0, 1.0]:
-		block(root, Vector3(sign_value * (width - side) / 2.0, STORY_HEIGHT / 2, 0), Vector3(side, STORY_HEIGHT, 0.24), color, true)
-	block(root, Vector3(0, (STORY_HEIGHT + head) / 2, 0), Vector3(opening, STORY_HEIGHT - head, 0.24), color, true)
+		block(root, Vector3(sign_value * (width - side) / 2.0, STORY_HEIGHT / 2, 0), Vector3(side, STORY_HEIGHT, 0.24), color, true, true)
+	block(root, Vector3(0, (STORY_HEIGHT + head) / 2, 0), Vector3(opening, STORY_HEIGHT - head, 0.24), color, true, true)
 	if is_window:
-		block(root, Vector3(0, sill / 2, 0), Vector3(opening, sill, 0.24), color, true)
+		block(root, Vector3(0, sill / 2, 0), Vector3(opening, sill, 0.24), color, true, true)
 		var barrier := StaticBody3D.new()
 		barrier.collision_layer = WINDOW_BARRIER
 		barrier.collision_mask = 0
 		barrier.position.y = (sill + head) / 2
 		add_box_shape(barrier, Vector3(opening + 0.02, head - sill + 0.02, 0.24))
 		root.add_child(barrier)
+
+	# Keep the trim on the wall faces so the opening and its collider stay clear.
+	var trim := Color("#484139") if is_window else Color("#64513c")
+	var trim_width := minf(0.085, minf(side * 0.45, STORY_HEIGHT - head))
+	for face in [-1.0, 1.0]:
+		var z: float = face * 0.128
+		for jamb in [-1.0, 1.0]:
+			var x: float = jamb * (opening / 2.0 + trim_width / 2.0)
+			block(root, Vector3(x, (sill + head) / 2.0, z), Vector3(trim_width, head - sill, 0.027), trim, false)
+		block(root, Vector3(0, head + trim_width / 2.0, z), Vector3(opening + 2.0 * trim_width, trim_width, 0.027), trim.lightened(0.14), false)
+		if is_window:
+			block(root, Vector3(0, sill - trim_width / 2.0, z), Vector3(opening + 2.0 * trim_width, trim_width, 0.055), trim.lightened(0.20), false)
 
 static func build_collapsed_wall(root: StaticBody3D, width: float) -> void:
 	const ROWS := 13
@@ -169,7 +188,7 @@ static func build_flight(root: StaticBody3D, from: Vector3, to: Vector3, steps: 
 	flight.basis = Basis(across, along.cross(across), along)
 	flight.position = (from + to) / 2.0 - flight.basis.y * 0.09
 	var dimensions := Vector3(width, 0.18, slope.length())
-	block(flight, Vector3.ZERO, dimensions, Color("#79736c"), true)
+	block(flight, Vector3.ZERO, dimensions, Color("#79736c"), true, true)
 	root.add_child(flight)
 	for step_index in steps:
 		var step_depth := run.length() / steps
@@ -179,7 +198,7 @@ static func build_flight(root: StaticBody3D, from: Vector3, to: Vector3, steps: 
 		step.position = from + direction * ((step_index + 0.5) * step_depth)
 		var tread := BoxMesh.new()
 		tread.size = Vector3(width, height + 0.05, step_depth)
-		display(step, tread, Vector3(0, (step_index + 0.5) * height, 0), Color("#968674"))
+		display(step, tread, Vector3(0, (step_index + 0.5) * height, 0), Color("#968674").darkened(0.10 * (step_index % 2)), true)
 		root.add_child(step)
 
 static func build_oak(root: StaticBody3D) -> void:
