@@ -18,9 +18,10 @@ signal publish_requested(title: String, layout: Dictionary)
 const CONDITIONS := preload("res://arena_conditions.gd")
 const MAP_LAYOUT := preload("res://map_layout.gd")
 const STREET_PROPS := preload("res://street_props.gd")
+const TEXTURES := MAP_LAYOUT.TEXTURE_PRESETS
 const PARTS := MAP_LAYOUT.PARTS
 const TOP_LEVEL := PARTS.STORY_HEIGHT * PARTS.STORY_COUNT
-const OUTLINE_LABELS := {"draw_floor": "Draw custom floor", "draw_roof": "Draw custom roof", "draw_pond": "Draw pond", "draw_fill": "Draw image fill"}
+const OUTLINE_LABELS := {"draw_floor": "Draw custom floor", "draw_roof": "Draw custom roof", "draw_pond": "Draw pond", "draw_fill": "Draw textured fill"}
 const URBAN_BORDER := preload("res://urban_border.gd")
 var categories := {
 	"Terrain & trees": ["draw_pond", "draw_fill", "shore_grass", "shore_reeds", "shore_flowers", "grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak"],
@@ -111,6 +112,8 @@ var stack_check: CheckBox
 var view_button: Button
 var props_box: VBoxContainer
 var dev_images := false
+var texture_picker: OptionButton
+var texture_kind := ""
 var image_buttons: HFlowContainer
 var image_dialog: FileDialog
 var image_targets: Array[Dictionary] = []
@@ -473,6 +476,10 @@ func build_ui() -> void:
 	prop_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props_box.add_child(prop_title)
 	if dev_images:
+		texture_picker = OptionButton.new()
+		texture_picker.add_theme_constant_override("icon_max_width", 36)
+		texture_picker.item_selected.connect(apply_texture_preset)
+		props_box.add_child(texture_picker)
 		image_buttons = HFlowContainer.new()
 		props_box.add_child(image_buttons)
 		add_button(image_buttons, "Image fill…", choose_image_fill)
@@ -663,7 +670,7 @@ func set_tool(name: String) -> void:
 		"wall": set_status("Click to add wall points (they snap to other walls so corners connect). Enter / right-click to finish. Click the first point to close a loop.")
 		"road": set_status("Click to lay road points. Enter / right-click to finish. Roads that touch get crosswalks automatically.")
 		"intersection": set_status("Click to drop a 4-way intersection (two crossing roads using the road settings).")
-		"draw_fill": set_status("Draw an outline, then use Image fill to apply a picture.")
+		"draw_fill": set_status("Draw an outline, then select a texture in Properties.")
 		"draw_pond": set_status("Click shoreline corners. Press Enter or click the first corner to finish the pond.")
 		"draw_floor", "draw_roof": set_status("Choose a story, then click corners at wall ends. Press Enter or click the first corner to finish.")
 		"place": set_status("Click to place. Q/E rotate, PageUp/PageDown height, right-click or Esc to stop.")
@@ -1175,7 +1182,8 @@ func selection_changed() -> void:
 	suppress_ui = true
 	var has := not selection.is_empty()
 	if image_buttons != null:
-		image_buttons.visible = selection.any(func(index: int): return entities[index].get("k") in ["slab", "pond"])
+		image_buttons.visible = selection.any(func(index: int): return entities[index].get("k") == "pond")
+		update_texture_picker()
 	for key in spin:
 		spin[key][0].visible = false
 	style_pick.visible = false
@@ -1239,10 +1247,53 @@ func selection_changed() -> void:
 	info.text = "%d objects on the map" % entities.size()
 	suppress_ui = false
 
+func update_texture_picker() -> void:
+	var kind := ""
+	if not selection.is_empty():
+		var first: Dictionary = entities[selection[0]]
+		if first.get("k") == "slab":
+			kind = String(first.get("t", ""))
+	var shown := TEXTURES.OPTIONS.has(kind) and selection.all(
+		func(index: int): return entities[index].get("k") == "slab" and entities[index].get("t") == kind)
+	texture_picker.visible = shown
+	if not shown:
+		return
+	if texture_kind != kind:
+		texture_kind = kind
+		texture_picker.clear()
+		texture_picker.add_item("Original surface")
+		texture_picker.tooltip_text = "Choose a surface texture."
+		texture_picker.set_item_metadata(0, "")
+		for id in TEXTURES.OPTIONS[kind]:
+			texture_picker.add_icon_item(TEXTURES.icon(id), TEXTURES.PRESETS[id][0])
+			texture_picker.set_item_metadata(texture_picker.item_count - 1, id)
+	var selected_id = entities[selection[0]].get("texture_preset", "")
+	if not selection.all(func(index: int): return entities[index].get("texture_preset", "") == selected_id):
+		texture_picker.select(-1)
+		return
+	for index in texture_picker.item_count:
+		if texture_picker.get_item_metadata(index) == selected_id:
+			texture_picker.select(index)
+			return
+	texture_picker.select(0)
+
+func apply_texture_preset(option: int) -> void:
+	if not dev_images or suppress_ui or not texture_picker.visible:
+		return
+	var id: String = texture_picker.get_item_metadata(option)
+	checkpoint()
+	for index in selection:
+		if id.is_empty():
+			entities[index].erase("texture_preset")
+		else:
+			entities[index]["texture_preset"] = id
+		rebuild_entity(index)
+	set_status("Original surface restored." if id.is_empty() else "Texture applied.")
+
 func choose_image_fill() -> void:
 	if not dev_images:
 		return
-	image_targets.assign(selection.map(func(index: int): return entities[index]).filter(func(e: Dictionary): return e.get("k") in ["slab", "pond"]))
+	image_targets.assign(selection.map(func(index: int): return entities[index]).filter(func(e: Dictionary): return e.get("k") == "pond"))
 	if image_targets.is_empty():
 		return
 	if not OS.has_feature("web"):
@@ -1308,7 +1359,7 @@ func apply_image_fill(bytes: PackedByteArray, extension: String) -> void:
 func clear_image_fill() -> void:
 	if not dev_images:
 		return
-	var indices := selection.filter(func(index: int): return entities[index].has("image_fill"))
+	var indices := selection.filter(func(index: int): return entities[index].get("k") == "pond" and entities[index].has("image_fill"))
 	if indices.is_empty():
 		return
 	checkpoint()
@@ -1894,7 +1945,7 @@ func finish_draft(commit: bool, closed := false) -> void:
 		elif tool == "draw_pond":
 			entity = {"k": "pond", "p": points}
 		elif tool == "draw_fill" and dev_images:
-			entity = {"k": "slab", "t": "fill", "p": points, "y": 0.0}
+			entity = {"k": "slab", "t": "fill", "p": points, "y": 0.0, "texture_preset": "dirt"}
 		elif outline:
 			entity = {"k": "slab", "t": "roof" if tool == "draw_roof" else "floor", "p": points, "y": build_level}
 		else:
