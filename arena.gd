@@ -11,6 +11,8 @@ const PONDS := preload("res://map_ponds.gd")
 const KEY_BINDINGS := preload("res://key_bindings.gd")
 const LOOK := 0.0025
 const MOBILE_LOOK := 0.0013
+const MOBILE_YAW_GAIN := 1.35
+const MOBILE_PITCH_GAIN := 1.2
 const AIM_SNAP_RANGE := 40.0
 const AIM_SNAP_CONE := 0.12
 const AIM_SNAP_CONE_ZOOMED := 0.17
@@ -736,8 +738,8 @@ func _physics_process(delta: float) -> void:
 		var look: Vector2 = touch.take_look_delta(delta)
 		direction = Vector3(move.x, 0.0, move.y)
 		var look_scale := MOBILE_LOOK * float(pointer_settings.sensitivity) * clampf(camera.fov / default_fov, 0.3, 1.0)
-		player.rotate_y(-look.x * look_scale)
-		camera.rotation.x = clampf(camera.rotation.x - look.y * look_scale, -1.45, 1.45)
+		player.rotate_y(-look.x * look_scale * MOBILE_YAW_GAIN)
+		camera.rotation.x = clampf(camera.rotation.x - look.y * look_scale * MOBILE_PITCH_GAIN, -1.45, 1.45)
 		if reload > 0.0:
 			touch.cancel_aim()
 		apply_aim_snap(delta, look.length(), touch.aiming())

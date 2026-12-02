@@ -9,7 +9,9 @@ const TAP_MOVE_LIMIT := 22.0
 const MAX_EDGE_INSET := 120.0
 const DEAD_ZONE := 0.16
 const LOOK_RESPONSE := 24.0
-const LOOK_MAX_STEP := 28.0
+const LOOK_MAX_RATE := 3200.0
+const LOOK_EVENT_LIMIT := 90.0
+const LOOK_BACKLOG_LIMIT := 160.0
 const BUTTONS := ["FIRE_LEFT", "FIRE_RIGHT", "AIM", "CROUCH", "JUMP", "DOOR", "MENU"]
 
 var fingers := {}
@@ -121,7 +123,7 @@ func consume(action: String) -> bool:
 	return presses.erase(action)
 
 func take_look_delta(delta: float) -> Vector2:
-	var motion := (look_delta * (1.0 - exp(-LOOK_RESPONSE * delta))).limit_length(LOOK_MAX_STEP)
+	var motion := (look_delta * (1.0 - exp(-LOOK_RESPONSE * delta))).limit_length(LOOK_MAX_RATE * maxf(delta, 1.0 / 60.0))
 	look_delta -= motion
 	if look_delta.length_squared() < 0.01:
 		look_delta = Vector2.ZERO
@@ -177,7 +179,7 @@ func _input(event: InputEvent) -> void:
 		if event.position.distance_to(look_down_position) > TAP_MOVE_LIMIT * control_scale():
 			look_moved = true
 		var motion: Vector2 = event.relative / control_scale()
-		look_delta = (look_delta + motion.limit_length(54.0)).limit_length(72.0)
+		look_delta = (look_delta + motion.limit_length(LOOK_EVENT_LIMIT)).limit_length(LOOK_BACKLOG_LIMIT)
 	queue_redraw()
 	get_viewport().set_input_as_handled()
 
