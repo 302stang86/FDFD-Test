@@ -2,6 +2,7 @@ extends CanvasLayer
 
 var mobile := false
 var blocked := false
+var orientation_poll := 0.0
 var owns_pause := false
 var overlay: ColorRect
 
@@ -34,7 +35,7 @@ func _ready() -> void:
 	stack.add_child(hint)
 	overlay.hide()
 	get_tree().node_added.connect(_on_node_added)
-	_process(0.0)
+	set_process(true)
 
 func _on_node_added(node: Node) -> void:
 	if node is LineEdit or node is TextEdit:
@@ -46,7 +47,11 @@ func _enlarge_field(node: Control) -> void:
 	node.custom_minimum_size.y = maxf(node.custom_minimum_size.y, 64.0)
 	node.add_theme_font_size_override("font_size", maxi(node.get_theme_font_size("font_size"), 22))
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	orientation_poll -= delta
+	if orientation_poll > 0.0:
+		return
+	orientation_poll = 0.1
 	var portrait := false
 	if OS.has_feature("web"):
 		portrait = bool(JavaScriptBridge.eval("screen.orientation && screen.orientation.type ? screen.orientation.type.startsWith('portrait') : (typeof window.orientation === 'number' ? Math.abs(window.orientation) !== 90 : screen.height > screen.width)"))
