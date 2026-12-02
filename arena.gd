@@ -11,6 +11,10 @@ const PONDS := preload("res://map_ponds.gd")
 const KEY_BINDINGS := preload("res://key_bindings.gd")
 const LOOK := 0.0025
 const MOBILE_LOOK := 0.0013
+const AIM_SNAP_RANGE := 40.0
+const AIM_SNAP_CONE := 0.12
+const AIM_SNAP_CONE_ZOOMED := 0.17
+const AIM_SNAP_RATE := 5.0
 const COUNTDOWN_DURATION := 3.0
 const GO_DURATION := 0.55
 const MAX_HEALTH := 5
@@ -731,8 +735,12 @@ func _physics_process(delta: float) -> void:
 		var move: Vector2 = touch.move
 		var look: Vector2 = touch.take_look_delta(delta)
 		direction = Vector3(move.x, 0.0, move.y)
-		player.rotate_y(-look.x * MOBILE_LOOK)
-		camera.rotation.x = clampf(camera.rotation.x - look.y * MOBILE_LOOK, -1.45, 1.45)
+		var look_scale := MOBILE_LOOK * float(pointer_settings.sensitivity) * clampf(camera.fov / default_fov, 0.3, 1.0)
+		player.rotate_y(-look.x * look_scale)
+		camera.rotation.x = clampf(camera.rotation.x - look.y * look_scale, -1.45, 1.45)
+		if reload > 0.0:
+			touch.cancel_aim()
+		apply_aim_snap(delta, look.length(), touch.aiming())
 		jump_held = touch.held("JUMP")
 		if touch.consume("FIRE"):
 			fire_requested = true
@@ -765,7 +773,7 @@ func _physics_process(delta: float) -> void:
 				jump_buffer_left = 0.0
 		TRAVERSAL.step_up(player, delta)
 	player.move_and_slide()
-	var aiming := (touch.held("AIM") if touch != null else (Input.is_mouse_button_pressed(pointer_settings.aim) or key_held("aim"))) and reload <= 0.0
+	var aiming := (touch.aiming() if touch != null else (Input.is_mouse_button_pressed(pointer_settings.aim) or key_held("aim"))) and reload <= 0.0
 	var reload_progress := 1.0 - reload / float(RELOAD_TIMES[marker_id]) if reload > 0.0 else 0.0
 	marker_view.animate(delta, aiming, reload_progress, movement.length() > 0.1 and player.is_on_floor())
 	supplies.update_player_laser()
@@ -849,6 +857,43 @@ func trace(from: Vector3, to: Vector3, excluded: RID) -> Dictionary:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		clear_trigger()
+
+# Touch only: gently pulls the view toward an opposing bot that is already near the crosshair.
+# Bots are never changed, and a hard swipe overrides the pull.
+func apply_aim_snap(delta: float, look_length: float, zoomed: bool) -> void:
+	if not (zoomed or fire_held()) or reload > 0.0:
+		return
+	var cone := AIM_SNAP_CONE_ZOOMED if zoomed else AIM_SNAP_CONE
+	var origin := camera.global_position
+	var best_yaw := 0.0
+	var best_pitch := 0.0
+	var best_error := cone
+	for bot in bots:
+		if not is_instance_valid(bot) or int(bot.get_meta("team")) != 1:
+			continue
+		var point: Vector3 = bot.global_position + Vector3(0.0, 0.55 if bot.get_meta("crouched") else 0.9, 0.0)
+		if origin.distance_to(point) > AIM_SNAP_RANGE:
+			continue
+		var local: Vector3 = player.global_basis.inverse() * (point - origin)
+		if local.z >= 0.0:
+			continue
+		var yaw_error := atan2(-local.x, -local.z)
+		var pitch_error := atan2(local.y, Vector2(local.x, local.z).length()) - camera.rotation.x
+		var error := Vector2(yaw_error, pitch_error).length()
+		if error >= best_error:
+			continue
+		var sight := trace(origin, point, player.get_rid())
+		if sight.is_empty() or sight.get("collider") != bot:
+			continue
+		best_error = error
+		best_yaw = yaw_error
+		best_pitch = pitch_error
+	if best_error >= cone:
+		return
+	var strength := (1.0 - best_error / cone) * minf(1.0, AIM_SNAP_RATE * delta)
+	strength *= 1.0 - clampf(look_length / 12.0, 0.0, 0.7)
+	player.rotate_y(best_yaw * strength)
+	camera.rotation.x = clampf(camera.rotation.x + best_pitch * strength, -1.45, 1.45)
 
 func fire_held() -> bool:
 	if touch != null:
@@ -1614,7 +1659,7 @@ func update_hud() -> void:
 		summary = "%d:%02d   |   Hits: %d – %d" % [floori(seconds / 60.0), seconds % 60, team_hits[0], team_hits[1]]
 	var controls := keyboard_hud
 	if mobile_mode:
-		controls = "Left stick: move    Drag right side: look"
+		controls = "Left stick: move    Drag right side: look    Double-tap right side: jump    AIM: tap to toggle"
 		touch.set_door_available(nearest_door() != null)
 		if player.climbing:
 			message = "Move stick up/down to climb. Jump to let go."
