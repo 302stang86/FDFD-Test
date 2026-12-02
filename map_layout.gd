@@ -9,6 +9,7 @@ extends RefCounted
 
 const STREET_PROPS := preload("res://street_props.gd")
 
+const TEXTURE_PRESETS := preload("res://map_texture_presets.gd")
 const IMAGE_FILL := preload("res://map_image_fill.gd")
 const PONDS := STREET_PROPS.PONDS
 const PARTS := STREET_PROPS.EDITOR_PARTS
@@ -169,7 +170,10 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 		return
 	var decal: bool = entity["t"] == "fill"
 	var level := maxf(0.015, float(entity.get("y", 0.0)))
-	var image := IMAGE_FILL.texture(entity.get("image_fill"))
+	var preset = entity.get("texture_preset")
+	var has_preset := TEXTURE_PRESETS.valid(entity["t"], preset)
+	var image := TEXTURE_PRESETS.texture(preset) if has_preset else IMAGE_FILL.texture(entity.get("image_fill"))
+	var repeat_size := float(TEXTURE_PRESETS.PRESETS[preset][3]) if has_preset else 1.0
 	var rect := IMAGE_FILL.bounds(points)
 	var thickness := Vector3.UP * 0.18
 	var edges := SurfaceTool.new()
@@ -184,7 +188,8 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 			corners.append(Vector3(p.x, level + (0.008 if decal else 0.0), p.y))
 		var hull := corners.duplicate()
 		for vertex in corners:
-			surface.set_uv(IMAGE_FILL.uv(Vector2(vertex.x, vertex.z), rect))
+			var point := Vector2(vertex.x, vertex.z)
+			surface.set_uv(point / repeat_size if has_preset else IMAGE_FILL.uv(point, rect))
 			surface.add_vertex(vertex)
 			hull.append(vertex - thickness)
 		if decal:
@@ -209,6 +214,7 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 	if image != null:
 		material.albedo_color = Color.WHITE
 		material.albedo_texture = image
+		material.texture_repeat = has_preset
 	var mesh := MeshInstance3D.new()
 	mesh.mesh = surface.commit()
 	mesh.material_override = material if decal or image != null else PARTS.building_material(material.albedo_color)
@@ -518,6 +524,8 @@ static func valid_published(layout: Dictionary) -> bool:
 					if not point is Array or point.size() != 2 or not bounded_number(point[0], 144.0) or not bounded_number(point[1], 144.0):
 						return false
 				if kind in ["slab", "pond"] and not valid_border(PackedVector2Array(points_of(item)), 144.0):
+					return false
+				if item.has("texture_preset") and (kind != "slab" or not TEXTURE_PRESETS.valid(item.get("t"), item["texture_preset"])):
 					return false
 				if item.has("image_fill") and (kind not in ["slab", "pond"] or IMAGE_FILL.png_bytes(item["image_fill"]).is_empty()):
 					return false
