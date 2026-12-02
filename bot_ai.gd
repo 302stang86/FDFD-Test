@@ -1,5 +1,6 @@
 extends RefCounted
 
+const TRAVERSAL := preload("res://arena_traversal.gd")
 const TACTICAL_NODES := preload("res://tactical_nodes.gd")
 const ROSTER := preload("res://character_roster.gd")
 
@@ -49,6 +50,7 @@ class BotState:
 	var hide_hold := 0.0
 	var hide_cooldown := 0.0
 	var jump_left := 0.0
+	var jump_direction := Vector3.ZERO
 	var climbing := false
 	var climb_left := 0.0
 	var flank_goal := Vector3.INF
@@ -69,12 +71,18 @@ func _init(owner_arena: Node3D, level: int) -> void:
 
 func bake_map() -> void:
 	var geometry := NavigationMeshSourceGeometryData3D.new()
-	for body in arena.get_children():
-		if not body is StaticBody3D:
+	for node in arena.find_children("*", "CollisionShape3D", true, false):
+		var collider := node as CollisionShape3D
+		var body := collider.get_parent() as StaticBody3D
+		if body == null or (body.collision_layer & 1) == 0 or collider.disabled:
 			continue
-		for collider in body.get_children():
-			if collider is CollisionShape3D and collider.shape is BoxShape3D:
-				geometry.add_faces(box_faces(collider.shape.size), collider.global_transform)
+		if collider.shape is BoxShape3D:
+			geometry.add_faces(box_faces(collider.shape.size), collider.global_transform)
+		elif collider.shape is ConvexPolygonShape3D:
+			# Drawn slabs use a triangular prism per triangulated floor face.
+			var points: PackedVector3Array = collider.shape.points
+			if points.size() == 6:
+				geometry.add_faces(PackedVector3Array([points[0], points[1], points[2]]), collider.global_transform)
 	for outline in arena.pond_outlines:
 		var triangles := Geometry2D.triangulate_polygon(outline)
 		for index in range(0, triangles.size(), 3):
@@ -515,6 +523,10 @@ func set_destination(bot: CharacterBody3D, state: BotState, destination: Vector3
 	state.destination = destination
 	state.path = NavigationServer3D.map_get_path(nav_region.get_navigation_map(), bot.position, destination, true)
 	state.path_index = 1
+	# A nearby goal across a break in the navigation mesh can be reached by a local hop.
+	if not state.path.is_empty() and absf(destination.y - state.path[-1].y) <= 1.1 and state.path[-1].distance_to(destination) <= 2.5:
+		if state.path[-1].distance_to(destination) > 0.65:
+			state.path.append(destination)
 
 func follow_path(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	var travel := Vector3.ZERO
@@ -534,16 +546,21 @@ func follow_path(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	var crouching: bool = bot.get_meta("crouched")
 	var sprinting := not crouching and (state.action in ["flank", "retreat", "cover"] or state.role == Role.RUSHER)
 	var speed := 1.7 if crouching else (4.65 if sprinting else 2.7)
-	if sprinting and bot.is_on_floor() and state.jump_left <= 0.0 and not travel.is_zero_approx():
-		var ahead := travel * 0.95
-		if bot.test_move(bot.global_transform, ahead):
-			var raised := bot.global_transform.translated(Vector3.UP * 0.65)
-			if not bot.test_move(bot.global_transform, Vector3.UP * 0.65) and not bot.test_move(raised, ahead):
-				bot.velocity.y = 4.2
-				state.jump_left = 1.2
+	if not state.jump_direction.is_zero_approx():
+		if bot.is_on_floor():
+			state.jump_direction = Vector3.ZERO
+		else:
+			travel = state.jump_direction
+			speed = TRAVERSAL.JUMP_TRAVEL_SPEED
 	bot.velocity.x = travel.x * speed
 	bot.velocity.z = travel.z * speed
-	bot.velocity.y -= 12.0 * delta
+	bot.velocity.y -= TRAVERSAL.GRAVITY * delta
+	var stepped := TRAVERSAL.step_up(bot, delta)
+	if not stepped and not crouching and bot.is_on_floor() and state.jump_left <= 0.0 and not travel.is_zero_approx():
+		if TRAVERSAL.can_jump(bot, travel):
+			state.jump_direction = travel
+			bot.velocity = travel * TRAVERSAL.JUMP_TRAVEL_SPEED + Vector3.UP * TRAVERSAL.JUMP_SPEED
+			state.jump_left = 1.0
 	bot.move_and_slide()
 	var motion := bot.get_real_velocity()
 	motion.y = 0.0
