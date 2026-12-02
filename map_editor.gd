@@ -415,10 +415,8 @@ func build_ui() -> void:
 	level_picker = OptionButton.new()
 	for level in range(PARTS.STORY_COUNT + 1):
 		level_picker.add_item("Roof level" if level == PARTS.STORY_COUNT else "Story %d base" % (level + 1))
-	level_picker.tooltip_text = "Sets the height of new building pieces and outlines."
-	level_picker.item_selected.connect(func(index: int):
-		draft.clear()
-		build_level = index * PARTS.STORY_HEIGHT)
+	level_picker.tooltip_text = "Show this floor and the floors below. Sets the placement height for building pieces."
+	level_picker.item_selected.connect(select_floor)
 	left_box.add_child(level_picker)
 	road_pick = OptionButton.new()
 	for key in MAP_LAYOUT.ROADS:
@@ -501,11 +499,7 @@ func build_ui() -> void:
 	add_button(buttons, "Delete", delete_selection)
 	add_button(buttons, "Duplicate", duplicate_selection)
 	add_button(buttons, "Drop to ground", func(): property_changed("y", 0.0))
-	add_button(buttons, "Select all", func():
-		selection.clear()
-		for index in range(entities.size()):
-			selection.append(index)
-		selection_changed())
+	add_button(buttons, "Select visible", select_visible_entities)
 	info = Label.new()
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props_box.add_child(info)
@@ -639,7 +633,6 @@ func set_tool(name: String) -> void:
 	road_pick.visible = name == "road" or name == "intersection"
 	width_spin.get_parent().visible = name == "road" or name == "intersection"
 	walk_check.visible = name == "road" or name == "intersection"
-	level_picker.visible = name == "wall" or name in ["draw_floor", "draw_roof"] or (name == "place" and place_id.begins_with("build_"))
 	if name != "place":
 		if not OUTLINE_LABELS.has(name):
 			palette_list.deselect_all()
@@ -744,6 +737,32 @@ func update_cursor() -> void:
 
 # --- snapping and stacking -------------------------------------------------------------------
 
+func select_floor(index: int) -> void:
+	end_drag()
+	draft.clear()
+	build_level = index * PARTS.STORY_HEIGHT
+	for entity_index in built.size():
+		update_floor_visibility(entity_index)
+	selection_changed()
+
+func floor_visible(entity: Dictionary) -> bool:
+	# A prop raised on furniture still belongs to the floor that supports it.
+	var height := float(entity.get("y", 0.0))
+	return build_level >= TOP_LEVEL or height < build_level + PARTS.STORY_HEIGHT - 0.001
+
+func update_floor_visibility(index: int) -> void:
+	var visible_on_floor := floor_visible(entities[index])
+	for node in built[index]:
+		if node is Node3D:
+			node.visible = visible_on_floor
+
+func select_visible_entities() -> void:
+	selection.clear()
+	for index in entities.size():
+		if floor_visible(entities[index]):
+			selection.append(index)
+	selection_changed()
+
 func snap_value(point: Vector2) -> Vector2:
 	if not snap_on:
 		return point
@@ -755,7 +774,7 @@ func snap_vertex(point: Vector2, skip_entity := -1, skip_vertex := -1) -> Vector
 	var best_distance := 1.0
 	for index in range(entities.size()):
 		var entity: Dictionary = entities[index]
-		if entity.get("k", "") not in ["wall", "road"]:
+		if not floor_visible(entity) or entity.get("k", "") not in ["wall", "road"]:
 			continue
 		var points := MAP_LAYOUT.points_of(entity)
 		for vertex in range(points.size()):
@@ -772,7 +791,12 @@ func snap_vertex(point: Vector2, skip_entity := -1, skip_vertex := -1) -> Vector
 func surface_height(at: Vector2, exclude: Array) -> float:
 	var space := get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(Vector3(at.x, 40.0, at.y), Vector3(at.x, -1.0, at.y), 1)
-	query.exclude = exclude
+	var ignored: Array[RID] = []
+	ignored.assign(exclude)
+	for index in built.size():
+		if not floor_visible(entities[index]):
+			ignored.append_array(bodies_of(built[index]))
+	query.exclude = ignored
 	var hit := space.intersect_ray(query)
 	if hit.is_empty():
 		return 0.0
@@ -967,7 +991,8 @@ func rebuild_all() -> void:
 		layout_root.remove_child(child)
 		child.queue_free()
 	built = layout_builder.build(layout_root, {"objects": entities})
-	selection.assign(selection.filter(func(index: int): return index < entities.size()))
+	for index in built.size():
+		update_floor_visibility(index)
 	selection_changed()
 
 func rebuild_entity(index: int) -> void:
@@ -976,6 +1001,7 @@ func rebuild_entity(index: int) -> void:
 			layout_root.remove_child(node)
 			node.queue_free()
 	built[index] = layout_builder.build_entity(layout_root, entities[index], entities, index)
+	update_floor_visibility(index)
 	if entities[index].get("k") == "pond":
 		refresh_shoreline()
 
@@ -1020,6 +1046,7 @@ func redo() -> void:
 func add_entity(entity: Dictionary) -> int:
 	entities.append(entity)
 	built.append(layout_builder.build_entity(layout_root, entity, entities, entities.size() - 1))
+	update_floor_visibility(entities.size() - 1)
 	if entity.get("k") == "pond":
 		refresh_shoreline()
 	return entities.size() - 1
@@ -1123,6 +1150,7 @@ func delete_map() -> void:
 # --- selection and properties ----------------------------------------------------------------
 
 func selection_changed() -> void:
+	selection.assign(selection.filter(func(index: int): return index < entities.size() and floor_visible(entities[index])))
 	if props_box == null:
 		return
 	suppress_ui = true
@@ -1213,6 +1241,8 @@ func property_changed(key: String, value) -> void:
 			apply_prop(index)
 		else:
 			rebuild_entity(index)
+	if key == "y":
+		selection_changed()
 
 func apply_prop(index: int) -> void:
 	var entity: Dictionary = entities[index]
@@ -1225,6 +1255,7 @@ func apply_prop(index: int) -> void:
 	var root := nodes[0] as Node3D
 	root.position = Vector3(entity["x"], entity["y"], entity["z"])
 	root.rotation = MAP_LAYOUT.piece_rotation(entity)
+	update_floor_visibility(index)
 	var scl := float(entity["s"])
 	var old_scale := root.scale.x
 	root.scale = Vector3.ONE * scl
@@ -1370,6 +1401,8 @@ func pick(screen: Vector2) -> int:
 	var road_plane = Plane(Vector3.UP, 0.02).intersects_ray(origin, direction)
 	for index in range(entities.size()):
 		var entity: Dictionary = entities[index]
+		if not floor_visible(entity):
+			continue
 		var kind := String(entity.get("k", "prop"))
 		var score := INF
 		if kind == "prop":
@@ -1559,10 +1592,7 @@ func handle_key(event: InputEventKey) -> void:
 				save_map()
 		KEY_A:
 			if ctrl:
-				selection.clear()
-				for index in range(entities.size()):
-					selection.append(index)
-				selection_changed()
+				select_visible_entities()
 
 # --- select / drag ---------------------------------------------------------------------------
 
