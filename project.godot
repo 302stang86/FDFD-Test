@@ -16,8 +16,13 @@ config/name="Fire Defense Field Day"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[autoload]
+
+MobileLayout="*res://mobile_layout.gd"
+
 [display]
 
+window/handheld/orientation=0
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
