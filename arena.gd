@@ -726,7 +726,7 @@ func _physics_process(delta: float) -> void:
 	supplies.update_drops(delta)
 	if online_client == null and outcome.is_empty() and countdown_left <= 0.0:
 		update_falls()
-	if online_client == null and outcome.is_empty() and countdown_left <= 0.0 and objectives.active():
+	if (online_client == null or online_host) and outcome.is_empty() and countdown_left <= 0.0 and coop_round_result == 0 and objectives.active():
 		objectives.update(delta)
 		if objectives.winner >= 0:
 			finish_objective(objectives.winner)
@@ -1007,6 +1007,11 @@ func update_online_duel(delta: float) -> void:
 		return
 	online_peer_loaded = bool(packet.get("l", false))
 	supplies.receive(packet.get("d", []), packet.get("g", []))
+	if not online_host and objectives.active() and outcome.is_empty():
+		objectives.apply_snapshot(packet.get("o"))
+		if not online_coop and objectives.winner >= 0:
+			finish_objective(objectives.winner)
+			return
 	if not online_host and not online_conditions_received:
 		var conditions = packet.get("a")
 		if conditions is Array and conditions.size() == 2:
@@ -1023,6 +1028,8 @@ func update_online_duel(delta: float) -> void:
 		var point := player.position
 		var speed := Vector2(player.velocity.x, player.velocity.z).length()
 		var outgoing := {"p": [point.x, point.y, point.z, player.rotation.y, int(crouched), speed], "q": camera.rotation.x}
+		if online_host and objectives.active():
+			outgoing["o"] = objectives.snapshot()
 		if online_host:
 			outgoing["a"] = [time_of_day, weather]
 			outgoing["l"] = true
@@ -1601,13 +1608,20 @@ func create_loss_popup(overlay: CanvasLayer) -> void:
 	layout.add_child(return_button)
 
 func finish_objective(team: int) -> void:
-	if team == 0:
-		if mobile_mode:
+	if online_coop:
+		if coop_round_result == 0:
+			record_coop_round(1 if team == 0 else -1)
+			online_client.send(JSON.stringify({"c": coop_snapshot()}))
+			finish_coop_if_decided()
+		return
+	var mine := 1 if online_client != null and not online_host else 0
+	if team == mine:
+		if mobile_mode or online_client != null:
 			show_match_result("Objective captured! Your team wins the round.")
 		else:
 			outcome = "Objective captured! Your team wins the round. Press Enter to restart."
 	else:
-		show_match_result("The opposing team captured the objective.")
+		show_match_result("The opposing team captured the objective." if online_client == null else "Your opponent captured the objective.")
 
 func show_loss_popup() -> void:
 	show_match_result("Failed-No PTO Approved")
@@ -1716,7 +1730,7 @@ func update_hud() -> void:
 	if timed_match:
 		var seconds := ceili(time_left)
 		summary = "%d:%02d   |   Hits: %d – %d" % [floori(seconds / 60.0), seconds % 60, team_hits[0], team_hits[1]]
-	if objectives != null and objectives.active() and online_client == null:
+	if objectives != null and objectives.active():
 		summary += "   |   " + objectives.status()
 	var controls := keyboard_hud
 	if mobile_mode:

@@ -1,7 +1,7 @@
 extends VBoxContainer
 
 signal account_changed(account_email: String)
-signal match_ready(host: bool, opponent_skin: int, layout: Dictionary, arena_id: int, coop: bool, difficulty: int)
+signal match_ready(host: bool, opponent_skin: int, layout: Dictionary, arena_id: int, coop: bool, difficulty: int, rule: int)
 signal community_result(result: Dictionary)
 signal connection_lost(message: String)
 signal room_changed(in_room: bool)
@@ -36,7 +36,7 @@ const BROWSER_CLIENT := """
   let connectTimer = null;
   let generation = 0;
   let pc = null, channel = null, peer = null, signaling = false;
-  let pose = null, shots = [], won = false, peerLoaded = false, arenaConditions = null, coopState = null, botShots = [];
+  let pose = null, shots = [], won = false, peerLoaded = false, arenaConditions = null, coopState = null, botShots = [], objectiveState = null;
   let drops = [], pickups = [], pitch = 0;
   const timed = (task, message, ms = 10000) => {
     let timer;
@@ -100,12 +100,13 @@ const BROWSER_CLIENT := """
     }
   }
 
-  function watch(f, db, room, code, uid, host, session, skin, map = null, arena = 1, mode = "duel", difficulty = 1) {
+  function watch(f, db, room, code, uid, host, session, skin, map = null, arena = 1, mode = "duel", difficulty = 1, rule = 0) {
     const own = f.doc(room, 'signals', session, 'seats', host ? 'host' : 'guest');
     const remote = f.doc(room, 'signals', session, 'seats', host ? 'guest' : 'host');
     const seat = { f, room, uid, host, own, map, loadingMap: false, mapReady: host, local: { skin, ready: false } };
-    if (host) Object.assign(seat.local, {arena, difficulty});
+    if (host) Object.assign(seat.local, {arena, difficulty, rule});
     state.difficulty = difficulty;
+    state.rule = rule;
     state.arena = arena;
     if (host && map) seat.local.map = {id: map.id, version: map.version};
     state.mapReady = host;
@@ -138,6 +139,7 @@ const BROWSER_CLIENT := """
       state.otherReady = peer.ready === true;
       if (!seat.host && !seat.mapReady && !seat.loadingMap) {
         state.difficulty = [0, 1, 2].includes(update.difficulty) ? update.difficulty : 1;
+        state.rule = [0, 2, 3].includes(update.rule) ? update.rule : 0;
         if (update.map == null) {
           const arena = update.arena;
           state.arena = Number.isInteger(arena) && arena >= 0 && arena <= 2 ? arena : 1;
@@ -177,7 +179,7 @@ const BROWSER_CLIENT := """
     if (pc) pc.close();
     pc = channel = null;
     signaling = false;
-    pose = null; shots = []; won = false; peerLoaded = false; arenaConditions = null; coopState = null; botShots = [];
+    pose = null; shots = []; won = false; peerLoaded = false; arenaConditions = null; coopState = null; botShots = []; objectiveState = null;
     drops = []; pickups = []; pitch = 0;
     Object.assign(state, { code: '', mode: '', phase: '', guest: false, ready: false, otherReady: false, other: -1, connected: false, status });
   }
@@ -216,6 +218,7 @@ const BROWSER_CLIENT := """
           Number.isInteger(message.d[1]) && message.d[1] >= 0 && message.d[1] <= 12) drops.push(message.d);
       if (Array.isArray(message.g) && message.g.length === 2 && pickups.length < 24 &&
           Number.isSafeInteger(message.g[0]) && message.g[0] > 0 && [0, 1].includes(message.g[1])) pickups.push(message.g);
+      if (!seat.host && Array.isArray(message.o) && message.o.length === 5 && message.o.every(Number.isFinite)) objectiveState = message.o;
       if (Array.isArray(message.s) && message.s.length === 7 && message.s.every(Number.isFinite) && shots.length < 24) shots.push(message.s);
       if (!seat.host && state.mode === 'coop') {
         if (Array.isArray(message.c) && message.c.length === 7 &&
@@ -295,7 +298,7 @@ const BROWSER_CLIENT := """
     takeMapResult() { const result = mapResult; mapResult = null; return JSON.stringify(result); },
     matchLayout() { return JSON.stringify(active?.map?.layout || {}); },
     take() {
-      const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded, a: arenaConditions, q: pitch, d: drops, g: pickups, c: coopState, b: botShots });
+      const packet = JSON.stringify({ p: pose, s: shots, w: won, l: peerLoaded, a: arenaConditions, q: pitch, d: drops, g: pickups, c: coopState, b: botShots, o: objectiveState });
       shots = []; won = false; drops = []; pickups = []; botShots = [];
       return packet;
     },
@@ -384,6 +387,7 @@ const BROWSER_CLIENT := """
           const arena = Number.isInteger(setup.arena) && setup.arena >= 0 && setup.arena <= 2 ? setup.arena : 1;
           const mode = setup.mode === 'coop' ? 'coop' : 'duel';
           const difficulty = [0, 1, 2].includes(setup.difficulty) ? setup.difficulty : 1;
+          const rule = [0, 2, 3].includes(setup.rule) ? setup.rule : 0;
           const map = setup.map ? await loadMap(f, db, setup.map) : null;
           for (let attempt = 0; attempt < 2; attempt++) {
             const code = roomCode();
@@ -395,7 +399,7 @@ const BROWSER_CLIENT := """
                 hostUid: uid, guestUid: null, mode, phase: 'waiting',
                 createdAt: f.serverTimestamp(), expiresAt: f.Timestamp.fromMillis(Date.now() + 25 * 60000)
               }), 'Firebase did not confirm room creation.');
-              await watch(f, db, room, code, uid, true, session, skin, map, arena, mode, difficulty);
+              await watch(f, db, room, code, uid, true, session, skin, map, arena, mode, difficulty, rule);
               return;
             } catch (error) {
               if (error.code !== 'permission-denied') throw error;
@@ -469,6 +473,9 @@ var community_map_options := Callable()
 var room_arena: OptionButton
 var room_mode: OptionButton
 var bot_difficulty: OptionButton
+var room_rule: OptionButton
+const RULE_VALUES := [0, 2, 3]
+const RULE_NAMES := ["Standard", "Capture the Flag", "King of the Hill"]
 var room_map_refs: Array[Dictionary] = []
 
 func _ready() -> void:
@@ -501,6 +508,11 @@ func _ready() -> void:
 		bot_difficulty.add_item(label)
 	bot_difficulty.select(1)
 	add_child(bot_difficulty)
+	room_rule = OptionButton.new()
+	for label in RULE_NAMES:
+		room_rule.add_item("Rules: " + label)
+	room_rule.tooltip_text = "Capture the Flag and King of the Hill end a round when a team holds the flag zone for 60 seconds."
+	add_child(room_rule)
 	room_arena = OptionButton.new()
 	room_arena.tooltip_text = "Map for the room you host"
 	room_arena.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -603,6 +615,7 @@ func create_selected_room() -> void:
 	var setup := room_map_refs[room_arena.selected].duplicate()
 	setup["mode"] = "coop" if room_mode.selected == 1 else "duel"
 	setup["difficulty"] = bot_difficulty.selected
+	setup["rule"] = RULE_VALUES[room_rule.selected]
 	request_room("create", JSON.stringify(setup), str(selected_skin.call()))
 
 func join_entered_room() -> void:
@@ -644,7 +657,7 @@ func update_room_ui() -> void:
 	status.text = "Contacting Firebase…" if busy else String(state.status)
 	if room_open:
 		status.text = "%s · Room %s · %d/2
-%s" % ["2 Players vs. 2 Bots" if state.mode == "coop" else "1v1 Duel", state.code, 2 if state.guest else 1, String(state.get("mapTitle", "Open Field")) + "\n" + status.text]
+%s" % ["2 Players vs. 2 Bots" if state.mode == "coop" else "1v1 Duel", state.code, 2 if state.guest else 1, String(state.get("mapTitle", "Open Field")) + rule_label(int(state.get("rule", 0))) + "\n" + status.text]
 		var mine := int(state.mine)
 		var other := int(state.other)
 		update_seat(local_player, mine, "You · " + ROSTER.profile(mine)[0], "Ready" if state.ready else "Waiting")
@@ -657,7 +670,7 @@ func update_room_ui() -> void:
 		other_player.skin = -2
 	for control in [email, password, sign_in, register, reset_password]:
 		control.visible = not signed_in
-	for control in [room_mode, room_arena, create_room, code, join_room]:
+	for control in [room_mode, room_rule, room_arena, create_room, code, join_room]:
 		control.visible = signed_in and not room_open
 	for control in [seats, go, leave]:
 		control.visible = signed_in and room_open
@@ -668,6 +681,7 @@ func update_room_ui() -> void:
 	bot_difficulty.visible = signed_in and not room_open and room_mode.selected == 1
 	bot_difficulty.disabled = busy
 	room_mode.disabled = busy
+	room_rule.disabled = busy
 	room_arena.disabled = busy
 	go.disabled = busy or not bool(state.get("mapReady", false)) or not state.guest or int(state.other) < 0 or state.ready
 	go.text = "Ready" if state.ready else "Go"
@@ -680,9 +694,13 @@ func update_room_ui() -> void:
 	if not match_started and room_open and state.phase == "playing" and state.connected:
 		match_started = true
 		var layout = JSON.parse_string(str(client.matchLayout()))
-		match_ready.emit(bool(state.host), int(state.other), layout if layout is Dictionary else {}, int(state.get("arena", 1)), state.mode == "coop", int(state.get("difficulty", 1)))
+		match_ready.emit(bool(state.host), int(state.other), layout if layout is Dictionary else {}, int(state.get("arena", 1)), state.mode == "coop", int(state.get("difficulty", 1)), int(state.get("rule", 0)))
 
 func leave_match() -> void:
 	if match_started:
 		match_started = false
 		request_room("leave", "", "")
+
+func rule_label(rule: int) -> String:
+	var index := RULE_VALUES.find(rule)
+	return "" if index <= 0 else " · " + RULE_NAMES[index]
