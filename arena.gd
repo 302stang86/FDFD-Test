@@ -21,6 +21,7 @@ const COUNTDOWN_DURATION := 3.0
 const GO_DURATION := 0.55
 const MAX_HEALTH := 5
 const TIMED_SECONDS := 180.0
+const FLAG_MODE_SECONDS := 300.0
 const TIMED_RESPAWN_HITS := 3
 const TIMED_RESPAWN_SECONDS := 3.0
 const RESPAWN_POINT_COUNT := 20
@@ -163,6 +164,7 @@ var defeated_bots: Array[CharacterBody3D] = []
 var team_match := false
 var six_vs_six := false
 var timed_match := false
+var rule_mode := 0
 var mobile_mode := false
 var gameplay_keys := KEY_BINDINGS.DEFAULTS.duplicate()
 var pointer_settings := KEY_BINDINGS.DEFAULT_POINTER.duplicate()
@@ -582,7 +584,7 @@ func start_match() -> void:
 	supplies.reset()
 	objectives.reset()
 	health = base_hit_limit()
-	time_left = TIMED_SECONDS
+	time_left = FLAG_MODE_SECONDS if rule_mode >= 2 else TIMED_SECONDS
 	team_hits = [0, 0]
 	if touch != null:
 		touch.show()
@@ -1701,7 +1703,7 @@ func update_hud() -> void:
 			hint = "Face the ladder and hold %s to climb" % control_labels.forward
 		elif nearest_door() != null:
 			hint = "%s open / close door" % control_labels.door
-		if online_client == null and supplies.nearest_weapon_drop() != null:
+		if supplies.nearest_weapon_drop() != null:
 			var near_weapon: Node = supplies.nearest_weapon_drop()
 			hint = ("%s swap to %s" % ["Tap SWAP to" if mobile_mode else control_labels.swap, near_weapon.NAMES[near_weapon.kind]] + ("   " + hint if not hint.is_empty() else ""))
 		if primary_id >= 0:
@@ -1720,7 +1722,7 @@ func update_hud() -> void:
 	if mobile_mode:
 		controls = "Left stick: move    Drag right side: look    Double-tap right side: jump    AIM: tap to toggle"
 		touch.set_door_available(nearest_door() != null)
-		touch.set_weapon_buttons(online_client == null and supplies.nearest_weapon_drop() != null, primary_id >= 0)
+		touch.set_weapon_buttons(supplies.nearest_weapon_drop() != null, primary_id >= 0)
 		if player.climbing:
 			message = "Move stick up/down to climb. Jump to let go."
 		elif player.near_ladder:
@@ -1886,7 +1888,7 @@ func reset_loadout() -> void:
 		rebuild_marker_view()
 
 func weapon_swap_allowed() -> bool:
-	return outcome == "" and countdown_left <= 0.0 and player_respawn_left <= 0.0 and online_client == null
+	return outcome == "" and countdown_left <= 0.0 and player_respawn_left <= 0.0
 
 func swap_weapon() -> void:
 	if not weapon_swap_allowed():
@@ -1898,7 +1900,9 @@ func swap_weapon() -> void:
 	var old := primary_id
 	var drop_point: Vector3 = player.global_position + (-player.global_basis.z) * 1.1 + Vector3.UP * 0.9
 	supplies.remove_pickup(pickup.id)
-	if old >= 0:
+	if online_client != null:
+		online_client.send(JSON.stringify({"g": [pickup.id, 0]}))
+	if old >= 0 and online_client == null:
 		supplies.spawn_weapon_drop(old, drop_point, 30.0)
 		ammo_store.erase(old)
 	primary_id = weapon

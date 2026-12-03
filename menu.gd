@@ -206,10 +206,10 @@ func _ready() -> void:
 	home = drawer_views["Match Rules"]
 	mode_picker = segmented_picker("Match mode", ["1v5", "3v3", "6v6"])
 	difficulty_picker = segmented_picker("Bot difficulty", ["Easy", "Normal", "Hard"])
-	ruleset_picker = segmented_picker("Scoring", ["5-hit elimination", "Timed"])
+	ruleset_picker = segmented_picker("Scoring", ["5-hit elimination", "Timed", "Capture the Flag", "King of the Hill"])
 	select_rule(mode_picker, saved_option("mode", 0, 3))
 	select_rule(difficulty_picker, saved_option("difficulty", 1, 3))
-	select_rule(ruleset_picker, saved_option("ruleset", 0, 2))
+	select_rule(ruleset_picker, saved_option("ruleset", 0, 4))
 	lobby = ROOM_LOBBY.new()
 	lobby.selected_skin = func() -> int: return outfits.selected
 	lobby.community_map_options = func():
@@ -967,7 +967,8 @@ func play_match(replacement: DEV_BOT = null) -> void:
 	arena.weather_override = weather_picker.selected - 1
 	arena.team_match = mode_picker.selected > 0
 	arena.six_vs_six = mode_picker.selected == 2
-	arena.timed_match = ruleset_picker.selected == 1
+	arena.timed_match = ruleset_picker.selected >= 1
+	arena.rule_mode = ruleset_picker.selected
 	arena.mobile_mode = mobile_button.button_pressed
 	arena.difficulty = difficulty_picker.selected
 	arena.cheats = cheats.duplicate()
@@ -1376,7 +1377,8 @@ func test_layout(layout: Dictionary) -> void:
 	arena.map_id = 3
 	arena.team_match = mode_picker.selected > 0
 	arena.six_vs_six = mode_picker.selected == 2
-	arena.timed_match = ruleset_picker.selected == 1
+	arena.timed_match = ruleset_picker.selected >= 1
+	arena.rule_mode = ruleset_picker.selected
 	arena.mobile_mode = mobile_button.button_pressed
 	arena.difficulty = difficulty_picker.selected
 	arena.cheats = cheats.duplicate()
