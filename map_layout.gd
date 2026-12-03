@@ -491,9 +491,14 @@ static func valid_published(layout: Dictionary) -> bool:
 		return false
 	var props := STREET_PROPS.catalog() + STREET_PROPS.EDITOR_PARTS.LABELS.keys()
 	var total_points := 0
+	var flags := {}
 	for item in layout["objects"]:
 		if not item is Dictionary:
 			return false
+		if item.get("k") == "prop" and STREET_PROPS.FLAG_PROPS.LABELS.has(item.get("id")):
+			if flags.has(item["id"]):
+				return false
+			flags[item["id"]] = true
 		for angle in ["pitch", "roll"]:
 			if not bounded_number(item.get(angle, 0), 89.0):
 				return false
