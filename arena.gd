@@ -91,6 +91,14 @@ const RELOAD_TIMES := MARKERS.RELOADS
 const SHOT_INTERVALS := MARKERS.INTERVALS
 
 var marker_id := 7
+var edge_glow := 0.0
+var edge_glow_nodes: Array[TextureRect] = []
+const GLOW_HIT := 0.65
+const GLOW_HALF := 0.33
+const GLOW_WIDTH := 0.10
+const FALL_STORY := 2.5
+const FALL_DAMAGE_DROP := FALL_STORY * 3.0 - 0.1
+const FALL_WARNING_DROP := FALL_STORY * 2.0 - 0.1
 var primary_id := -1
 var ammo_store := {}
 var map_id := 0
@@ -316,6 +324,7 @@ func _ready() -> void:
 	create_shot_audio()
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
+	create_edge_glow(overlay)
 	hud = Label.new()
 	hud.position = Vector2(20, 18)
 	hud.add_theme_font_size_override("font_size", 20)
@@ -713,6 +722,8 @@ func _physics_process(delta: float) -> void:
 		update_hud()
 		return
 	supplies.update_drops(delta)
+	if online_client == null and outcome.is_empty() and countdown_left <= 0.0:
+		update_falls()
 	if online_client == null and outcome.is_empty() and countdown_left <= 0.0 and objectives.active():
 		objectives.update(delta)
 		if objectives.winner >= 0:
@@ -1304,8 +1315,13 @@ func heal_from_pickup(body: CharacterBody3D, first_aid: bool) -> void:
 	else:
 		body.set_meta("health", remaining)
 
-func hurt_player() -> void:
-	if health <= 0 or cheats.get("god_mode", false) or player_respawn_left > 0.0 or absorb_armor_hit(player):
+func hurt_player(from_fall := false) -> void:
+	if health <= 0 or cheats.get("god_mode", false) or player_respawn_left > 0.0:
+		return
+	flash_edges(GLOW_HIT)
+	if mobile_mode:
+		Input.vibrate_handheld(90 if from_fall else 40)
+	if absorb_armor_hit(player):
 		return
 	if timed_match:
 		team_hits[1] += 1
@@ -1770,6 +1786,72 @@ func build_field_day() -> void:
 		building, self, true, false)
 	ramp.rotation.x = atan2(2.0, 5.5)
 
+
+func create_edge_glow(overlay: CanvasLayer) -> void:
+	for side in 2:
+		var gradient := Gradient.new()
+		gradient.colors = PackedColorArray([Color(0.89, 0.16, 0.16, 1.0), Color(0.89, 0.16, 0.16, 0.0)])
+		gradient.offsets = PackedFloat32Array([0.0, 1.0])
+		var texture := GradientTexture2D.new()
+		texture.gradient = gradient
+		texture.fill_from = Vector2(0, 0) if side == 0 else Vector2(1, 0)
+		texture.fill_to = Vector2(1, 0) if side == 0 else Vector2(0, 0)
+		texture.width = 128
+		texture.height = 4
+		var strip := TextureRect.new()
+		strip.texture = texture
+		strip.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		strip.stretch_mode = TextureRect.STRETCH_SCALE
+		strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		overlay.add_child(strip)
+		strip.anchor_top = 0.0
+		strip.anchor_bottom = 1.0
+		strip.anchor_left = 0.0 if side == 0 else 1.0 - GLOW_WIDTH
+		strip.anchor_right = GLOW_WIDTH if side == 0 else 1.0
+		strip.offset_left = 0.0
+		strip.offset_right = 0.0
+		strip.offset_top = 0.0
+		strip.offset_bottom = 0.0
+		strip.modulate.a = 0.0
+		edge_glow_nodes.append(strip)
+
+func flash_edges(strength: float) -> void:
+	edge_glow = maxf(edge_glow, strength)
+
+func _process(delta: float) -> void:
+	if edge_glow > 0.0:
+		edge_glow = move_toward(edge_glow, 0.0, delta * 1.1)
+	for strip in edge_glow_nodes:
+		strip.modulate.a = edge_glow
+
+# Tracks each actor's highest point since last standing so landings can hurt.
+func update_falls() -> void:
+	var actors_to_check: Array = [player] + bots
+	for body: CharacterBody3D in actors_to_check:
+		if not is_instance_valid(body) or body.collision_layer == 0:
+			continue
+		var height: float = body.global_position.y
+		var last_height := float(body.get_meta("fall_last_y", height))
+		var peak := float(body.get_meta("fall_peak", height))
+		body.set_meta("fall_last_y", height)
+		var resting: bool = body.is_on_floor() or (body == player and (player.climbing or player.hiding))
+		if body != player and bot_ai.states.has(body) and bot_ai.states[body].climbing:
+			resting = true
+		if absf(height - last_height) > 1.5:
+			peak = height
+		if resting:
+			var drop: float = peak - height
+			if body == player and player_respawn_left <= 0.0 and outcome.is_empty():
+				if drop >= FALL_DAMAGE_DROP:
+					hurt_player(true)
+				elif drop >= FALL_WARNING_DROP:
+					flash_edges(GLOW_HALF)
+			elif body != player and drop >= FALL_DAMAGE_DROP and bots.has(body):
+				damage_bot(body, body.global_position, 1 - int(body.get_meta("team", 1)))
+			peak = height
+		else:
+			peak = maxf(peak, height)
+		body.set_meta("fall_peak", peak)
 
 func rebuild_marker_view() -> void:
 	var was_hidden: bool = marker_view != null and not marker_view.visible
