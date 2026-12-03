@@ -3026,6 +3026,11 @@ function initTimeline() {
    ===================================================================== */
 
 function newAtt(type, bone, name) { return { id: ++attId, type, bone, name, pos: [0, 0, 0], rot: [0, 0, 0], scale: 1, sx: 1, sy: 1, sz: 1, color: WEAPONS[type] ? '#d92b2b' : '#ffd23f', override: false, holder: new THREE.Group(), imported: false }; }
+/* Weapons are a preview-only aid: one weapon at a time, picking another swaps it, and it is never exported to the roster. */
+function setWeapon(type) {
+  atts.filter(a => WEAPONS[a.type]).forEach(a => removeAtt(a.id));
+  addWeapon(type);
+}
 function addWeapon(type) {
   /* ready pose: right hand on the rear grip, then the left hand is solved onto the front grip */
   const p = state.pose, set = (n, v) => { p[n] = v.slice(); };
@@ -4041,12 +4046,13 @@ function wardrobePreviewSettings(body) {
 
 /* ---- Attach tab ---- */
 function tabAttach(body) {
-  body.appendChild(makeCtl(H_('Add a weapon')));
-  chips(body, Object.keys(WEAPONS).map(k => [k, WEAPONS[k]]), k => addWeapon(k));
+  body.appendChild(makeCtl(H_('Preview a weapon')));
+  chips(body, Object.keys(WEAPONS).map(k => [k, WEAPONS[k]]), k => setWeapon(k), k => atts.some(x => x.type === k));
+  body.appendChild(mkEl('div', 'note', 'Preview only. Pick another weapon to swap it. Weapons are not saved into the roster character.'));
   body.appendChild(makeCtl(H_('Import your own mesh')));
   const drop = mkEl('button', 'drop', 'Choose a .glb, .gltf or .obj file<br><small>or drag one onto the 3D view</small>'); drop.onclick = () => $('fileIn').click(); body.appendChild(drop);
   body.appendChild(mkEl('div', 'note', 'Imported items are scaled to about 8 inches, then parented to a joint so they move with it. New items attach to the joint you last selected in the Pose tab. Offsets are in inches along the figure\'s T-pose axes.'));
-  if (atts.length) {
+  if (atts.length > 1) {
     body.appendChild(makeCtl(H_('Added items')));
     const list = mkEl('div', 'att-list');
     atts.forEach(a => { const b = mkEl('button', 'att' + (a.id === selAtt ? ' on' : ''), `<span>${a.name}</span><small>${BONES[a.bone].disp}</small>`); b.onclick = () => { selAtt = a.id; renderTab(); }; list.appendChild(b); });
@@ -4154,6 +4160,8 @@ async function exportGLB(mode = 'generic') {
 
   const savedPose = clone(state.pose), savedRoot = state.root.slice(), savedStyle = RS.style, savedView = RS.view;
   const swapped = [];
+  const previewWeapons = atts.filter(a => WEAPONS[a.type] && a.holder.visible);
+  previewWeapons.forEach(a => { a.holder.visible = false; });
   let prepared = false;
   const paintProgress = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
   try {
@@ -4211,6 +4219,7 @@ async function exportGLB(mode = 'generic') {
     try {
       swapped.forEach(([sm, g0, m0, eg, em]) => { sm.geometry = g0; sm.material = m0; eg.dispose(); em.dispose(); });
       delete rigGroup.userData.fdfdBot;
+      previewWeapons.forEach(a => { a.holder.visible = true; });
       RS.style = savedStyle;
       RS.view = savedView;
       if (prepared) refreshMaterials();
