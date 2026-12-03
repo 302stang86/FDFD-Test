@@ -208,7 +208,7 @@ func _draw() -> void:
 		var point := button_center(action)
 		var caption: String = "FIRE" if action.begins_with("FIRE") else action
 		var radius_here := button_radius(action) * factor
-		var lit := held(action) or (action == "AIM" and aim_on)
+		var lit: bool = held(action) or (action == "AIM" and aim_on)
 		draw_circle(point, radius_here, Color("#3c8d92dd") if lit else Color("#18252bc0"))
 		draw_arc(point, radius_here, 0, TAU, 24, Color("#ffffff89") if not (action == "AIM" and aim_on) else Color("#ffffffe0"), 1.5 if action != "JUMP" else 2.5, true)
 		var font_size := maxi(10, roundi(16 * factor))
