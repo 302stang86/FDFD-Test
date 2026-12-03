@@ -215,13 +215,13 @@ static func build_oak(root: StaticBody3D) -> void:
 	flare.height = 0.7
 	flare.radial_segments = 10
 	display(root, flare, Vector3(0, 0.35, 0), bark.darkened(0.08))
-	var shape := CylinderShape3D.new()
-	shape.radius = 0.42
-	shape.height = 6.6
-	var collider := CollisionShape3D.new()
-	collider.shape = shape
-	collider.position = Vector3(0, 3.3, 0)
-	root.add_child(collider)
+	var trunk_shape := CylinderShape3D.new()
+	trunk_shape.radius = 0.42
+	trunk_shape.height = 6.6
+	var trunk_collider := CollisionShape3D.new()
+	trunk_collider.shape = trunk_shape
+	trunk_collider.position = Vector3(0, 3.3, 0)
+	root.add_child(trunk_collider)
 	for limb in [[Vector3(0, 6.0, 0), Vector3(-1.5, 7.3, -0.6)], [Vector3(0, 6.2, 0), Vector3(1.4, 7.4, 0.5)]]:
 		var branch := CylinderMesh.new()
 		var span: Vector3 = limb[1] - limb[0]
