@@ -1,17 +1,24 @@
 extends Node3D
 
 enum Kind { ARMOR, AMMO, LASER, ENERGY, CAPE, FIRST_AID }
-const NAMES := ["Armor", "Rapid-fire rounds", "Laser pen", "Energy drink", "Cloak cape", "First aid"]
-const COLORS := [Color("#73a9f9"), Color("#ffbb63"), Color("#6cffa2"), Color("#eeb85c"), Color("#bd82ff"), Color("#f65e65")]
+const WEAPON_BASE := 6
+const WEAPON_MODELS := preload("res://weapon_models.gd")
+const NAMES := ["Armor", "Rapid-fire rounds", "Laser pen", "Energy drink", "Cloak cape", "First aid",
+	"Semi-auto rifle", "Sniper-style marker", "Paint grenade launcher", "Compact auto", "Burst carbine", "Pump scatter marker", "Quiet scout marker"]
+const COLORS := [Color("#73a9f9"), Color("#ffbb63"), Color("#6cffa2"), Color("#eeb85c"), Color("#bd82ff"), Color("#f65e65"),
+	Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a")]
 const LASER_COLORS := [Color("#34ff84"), Color("#369fff"), Color("#ff353f")]
 const REST_HEIGHT := 0.28
 const LIFETIME := 90.0
 const COLLECT_RADIUS := 0.90
+const WEAPON_PROMPT_RANGE := 2.5
+const BOT_PICKUP_RANGE := 1.3
 
 var id: int
 var kind: int
 var spawn_origin: Vector3
 var age := 0.0
+var lifetime := LIFETIME
 var velocity := Vector3.ZERO
 var landed := false
 var model := Node3D.new()
@@ -28,7 +35,14 @@ func setup(serial: int, item: int, origin: Vector3) -> void:
 	var casing := material(Color("#263142"))
 	var color := material(accent, 0.22)
 	var trim := material(accent.lightened(0.30), 0.64)
-	match kind:
+	if kind >= WEAPON_BASE:
+		var holder := Node3D.new()
+		holder.scale = Vector3.ONE * 0.62
+		holder.rotation.y = PI * 0.5
+		holder.position.y = 0.05
+		model.add_child(holder)
+		WEAPON_MODELS.build(holder, kind - WEAPON_BASE, Color("#53676e") if kind - WEAPON_BASE >= 3 else Color.WHITE)
+	match kind if kind < WEAPON_BASE else -1:
 		Kind.ARMOR:
 			block(Vector3(0.33, 0.32, 0.17), Vector3.ZERO, casing)
 			block(Vector3(0.25, 0.24, 0.05), Vector3(0, -0.018, 0.102), color)
@@ -72,7 +86,7 @@ func setup(serial: int, item: int, origin: Vector3) -> void:
 	label.modulate = accent.lightened(0.35)
 	label.outline_size = 7
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position.y = 0.49
+	label.position.y = 0.49 if kind < WEAPON_BASE else 0.42
 	label.visibility_range_end = 17.0
 	label.visibility_range_end_margin = 3.0
 	model.add_child(label)

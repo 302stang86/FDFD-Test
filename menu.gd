@@ -38,7 +38,6 @@ var dev_save_callback: JavaScriptObject
 var frame: VBoxContainer
 var mobile_device := false
 var outfits: OptionButton
-var markers: OptionButton
 var maps: OptionButton
 var mode_picker: OptionButton
 var ruleset_picker: OptionButton
@@ -46,7 +45,6 @@ var daylight_picker: OptionButton
 var weather_picker: OptionButton
 var mobile_button: CheckButton
 var difficulty_picker: OptionButton
-var description: Label
 var layout: BoxContainer
 var header: BoxContainer
 var navigation: BoxContainer
@@ -162,7 +160,7 @@ func _ready() -> void:
 	drawer = menu_panel(side, Color("#18163de8"))
 	var drawer_shell := VBoxContainer.new()
 	drawer.add_child(drawer_shell)
-	var sections := ["Operative", "Marker", "Paint & Aim", "Arena", "Match Rules", "Multiplayer", "Settings", "Controls", "Mouse / Trackpad"]
+	var sections := ["Operative", "Paint & Aim", "Arena", "Match Rules", "Multiplayer", "Settings", "Controls", "Mouse / Trackpad"]
 	var accents := [Color("#ff4fa3"), Color("#ff7a2f"), Color("#2fd8f5"), Color("#b6f23a"), Color("#ffd23f"), Color("#54dbc4"), Color("#a798ff"), Color("#2fd8f5"), Color("#2fd8f5")]
 	for index in range(sections.size()):
 		var section: String = sections[index]
@@ -191,12 +189,6 @@ func _ready() -> void:
 	personality_label = add_label("")
 	personality_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	outfits.select(saved_option("outfit", 5, outfits.item_count))
-	home = drawer_views["Marker"]
-	markers = picker("Paintball marker", MARKER_CATALOG.NAMES)
-	markers.select(saved_option("marker", 0, markers.item_count))
-	description = add_label(MARKER_CATALOG.description(markers.selected))
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	markers.item_selected.connect(func(index: int): description.text = MARKER_CATALOG.description(index))
 	home = drawer_views["Paint & Aim"]
 	build_aim_controls()
 	home = drawer_views["Arena"]
@@ -278,7 +270,7 @@ func _ready() -> void:
 	play.add_theme_font_size_override("font_size", 24)
 	play.add_theme_font_override("font", display_font)
 	play.custom_minimum_size.y = 56
-	for option in [outfits, markers, maps, mode_picker, difficulty_picker, ruleset_picker, daylight_picker, weather_picker]:
+	for option in [outfits, maps, mode_picker, difficulty_picker, ruleset_picker, daylight_picker, weather_picker]:
 		option.item_selected.connect(func(_index: int): save_match_setup())
 	outfits.item_selected.connect(func(_index: int): refresh_showcase())
 	refresh_showcase()
@@ -883,7 +875,6 @@ func saved_option(key: String, fallback: int, count: int) -> int:
 
 func save_match_setup() -> void:
 	settings.set_value("match", "outfit", outfits.selected)
-	settings.set_value("match", "marker", markers.selected)
 	settings.set_value("match", "mode", mode_picker.selected)
 	settings.set_value("match", "difficulty", difficulty_picker.selected)
 	settings.set_value("match", "ruleset", ruleset_picker.selected)
@@ -969,7 +960,7 @@ func play_match(replacement: DEV_BOT = null) -> void:
 	arena.pointer_settings = pointer_settings
 	arena.dev_bot = replacement
 	apply_aim_settings()
-	arena.marker_id = markers.selected
+	arena.marker_id = MARKER_CATALOG.PISTOL
 	arena.outfit_color = Color(ROSTER.profile(outfits.selected)[1])
 	arena.map_id = maps.selected
 	arena.time_override = daylight_picker.selected - 1
@@ -1004,7 +995,7 @@ func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, a
 	arena.online_coop = coop
 	arena.difficulty = difficulty
 	arena.opponent_skin = opponent_skin
-	arena.marker_id = markers.selected
+	arena.marker_id = MARKER_CATALOG.PISTOL
 	arena.map_id = clampi(arena_id, 0, 2) if map_layout.is_empty() else 3
 	arena.custom_layout = map_layout
 	if host:
@@ -1380,7 +1371,7 @@ func test_layout(layout: Dictionary) -> void:
 	arena.gameplay_keys = gameplay_keys
 	arena.pointer_settings = pointer_settings
 	apply_aim_settings()
-	arena.marker_id = markers.selected
+	arena.marker_id = MARKER_CATALOG.PISTOL
 	arena.outfit_color = Color(ROSTER.profile(outfits.selected)[1])
 	arena.map_id = 3
 	arena.team_match = mode_picker.selected > 0

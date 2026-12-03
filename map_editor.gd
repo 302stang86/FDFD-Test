@@ -32,6 +32,7 @@ var categories := {
 	"Street furniture": ["hydrant", "trash_can", "bench", "planter", "hedge", "bus_stop", "vending_climb", "billboard", "gazebo", "fire_escape"],
 	"Climbable": ["container_20ft", "container_40ft", "dumpster_climb", "pallet_stairs", "jersey_stack", "retaining_wall", "transformer_climb", "planter_tier"],
 	"Hideouts (enterable)": ["porta_potty", "cargo_trailer", "container_interior", "dumpster_hideout", "bus_shelter_enclosed", "payphone_booth", "utility_cabinet", "construction_tent", "van_camper", "culvert"],
+	"Objectives": ["flag_red", "flag_blue", "flag_green"],
 	"Lighting & effects": ["ground_flare", "burning_barrel"] + STREET_PROPS.LIGHTS.LABELS.keys(),
 	"House furniture": STREET_PROPS.EDITOR_PARTS.FURNITURE.keys(),
 }
@@ -1210,6 +1211,15 @@ func selection_changed() -> void:
 			if PARTS.WALL_IDS.has(entity["id"]):
 				spin["length"][0].visible = true
 				spin["length"][1].value = float(entity.get("length", 4.0))
+			if STREET_PROPS.FLAG_PROPS.is_flag(String(entity["id"])):
+				spin["length"][0].visible = true
+				spin["length"][1].min_value = 2.0
+				spin["length"][1].value = float(entity.get("length", STREET_PROPS.FLAG_PROPS.DEFAULT_RADIUS))
+				spin["length"][0].get_child(0).text = "Radius (m)"
+				spin["s"][0].visible = false
+			elif PARTS.WALL_IDS.has(entity["id"]):
+				spin["length"][0].get_child(0).text = "Length"
+				spin["length"][1].min_value = 0.5
 			if String(entity["id"]).begins_with("build_"):
 				spin["s"][0].visible = false
 		elif kind == "pond":
@@ -1377,7 +1387,7 @@ func property_changed(key: String, value) -> void:
 		var kind := String(entity.get("k", "prop"))
 		if kind == "pond" or (key == "light_mode" and not STREET_PROPS.LIGHTS.LABELS.has(entity.get("id"))):
 			continue
-		if key == "length" and not PARTS.WALL_IDS.has(entity.get("id")):
+		if key == "length" and not PARTS.WALL_IDS.has(entity.get("id")) and not STREET_PROPS.FLAG_PROPS.is_flag(String(entity.get("id", ""))):
 			continue
 		if kind == "road" and key == "s":
 			entity["w"] = value
@@ -1464,6 +1474,8 @@ func paste(at: Vector2, snap_it := true) -> void:
 	var offset := (snap_value(at) if snap_it else at) - centre
 	selection.clear()
 	for entity in clipboard:
+		if entity.get("k", "prop") == "prop" and STREET_PROPS.FLAG_PROPS.is_flag(String(entity.get("id", ""))) and flag_placed(String(entity["id"])):
+			continue
 		var copy: Dictionary = entity.duplicate(true)
 		shift_entity(copy, offset)
 		selection.append(add_entity(copy))
@@ -1863,12 +1875,21 @@ func end_drag() -> void:
 func place_here() -> void:
 	if place_id == "" or not cursor_valid:
 		return
+	if STREET_PROPS.FLAG_PROPS.is_flag(place_id) and flag_placed(place_id):
+		set_status("Only one %s is allowed per map. Select it to move or delete it." % STREET_PROPS.label_of(place_id)[0])
+		return
 	checkpoint()
 	var at := snap_value(cursor)
 	var height := placement_height(at, bodies_of(ghost_root.get_children()))
-	var index := add_entity({"k": "prop", "id": place_id, "x": at.x, "y": height, "z": at.y, "r": place_rot, "s": 1.0})
+	var fresh := {"k": "prop", "id": place_id, "x": at.x, "y": height, "z": at.y, "r": place_rot, "s": 1.0}
+	if STREET_PROPS.FLAG_PROPS.is_flag(place_id):
+		fresh["length"] = STREET_PROPS.FLAG_PROPS.DEFAULT_RADIUS
+	var index := add_entity(fresh)
 	selection = [index]
 	selection_changed()
+
+func flag_placed(id: String) -> bool:
+	return entities.any(func(entity: Dictionary): return entity.get("k", "prop") == "prop" and entity.get("id") == id)
 
 func add_draft_point(mouse: Vector2) -> void:
 	var outline := OUTLINE_LABELS.has(tool)

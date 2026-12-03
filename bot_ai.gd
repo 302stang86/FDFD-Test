@@ -6,7 +6,7 @@ const ROSTER := preload("res://character_roster.gd")
 
 enum Role { RUSHER, FLANKER, MARKSMAN, GUARD, WILDCARD }
 
-const MARKERS := [0, 0, 1, 0, 2]
+const MARKERS := [7, 7, 7, 7, 7]
 const ROLE_NAMES := ["Rusher", "Flanker", "Marksman", "Guard", "Wildcard"]
 const REACTION := [0.64, 0.38, 0.24]
 const AIM_SPREAD := [0.105, 0.071, 0.045]
@@ -19,6 +19,7 @@ class BotState:
 	var personality: Array
 	var team: int
 	var marker: int
+	var objective_point := Vector3.INF
 	var ammo: int
 	var facing := Vector3.FORWARD
 	var target: CharacterBody3D
@@ -154,6 +155,17 @@ func register(bot: CharacterBody3D, team: int, index: int, skin: int) -> void:
 	bot.set_meta("role", ROLE_NAMES[bot_state.role])
 	bot.set_meta("marker", bot_state.marker)
 	bot.get_meta("paint_sprite").update_motion(bot_state.facing, 0.0, 0.0)
+
+# Swap a bot to a picked-up weapon with a fresh magazine.
+func equip(bot: CharacterBody3D, weapon: int) -> void:
+	var state: BotState = states.get(bot)
+	if state == null:
+		return
+	state.marker = weapon
+	state.ammo = arena.MAGAZINES[weapon]
+	state.reload_left = 0.0
+	state.burst_left = 0
+	bot.set_meta("marker", weapon)
 
 func remove(bot: CharacterBody3D) -> void:
 	var removed: BotState = states.get(bot)
@@ -320,9 +332,20 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 		state.camp_time = 0.0
 		state.camp_anchor = Vector3.INF
 		state.action = "patrol"
+		var objective_goal := Vector3.INF
+		if arena.objectives != null and arena.objectives.active():
+			if not state.objective_point.is_finite() or bot.position.distance_to(state.objective_point) < 1.6:
+				state.objective_point = arena.objectives.goal_for(state.team, state.flank < 0.0)
+			objective_goal = state.objective_point
 		if bot.position.distance_to(state.patrol) < 1.4:
 			state.patrol = Vector3(randf_range(-17, 17), 0.1, randf_range(-15, 15))
 		var patrol := state.patrol
+		if objective_goal.is_finite():
+			patrol = Vector3(objective_goal.x, bot.position.y, objective_goal.z)
+		if state.marker == arena.MARKERS.PISTOL and arena.supplies != null:
+			var weapon_drop = arena.supplies.nearest_weapon_drop_for(bot.position, 12.0 if objective_goal.is_finite() else 32.0)
+			if weapon_drop != null:
+				patrol = Vector3(weapon_drop.position.x, bot.position.y, weapon_drop.position.z)
 		if state.role == Role.MARKSMAN and not high_ground.is_empty():
 			patrol = elevated_position(bot, state, patrol)
 		set_destination(bot, state, patrol)
@@ -588,6 +611,9 @@ func fire(bot: CharacterBody3D, state: BotState) -> void:
 	if hit.get("collider") != state.target:
 		return
 	var spread: float = AIM_SPREAD[difficulty] * maxf(4.0, distance) * (1.18 if state.target.velocity.length() > 1.0 else 0.83)
+	var accurate_range: float = arena.MARKERS.ACCURATE_RANGE[state.marker]
+	if accurate_range > 0.0:
+		spread *= 1.0 + maxf(0.0, distance - accurate_range) * 0.09 + distance / 90.0
 	var offset := Vector3(randfn(0.0, spread), randfn(0.0, spread * 0.66), randfn(0.0, spread))
 	arena.launch_paintball(origin, aim + offset, bot.get_rid(), state.team, state.marker)
 	var fire_duration := minf(0.22, arena.SHOT_INTERVALS[state.marker])

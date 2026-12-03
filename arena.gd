@@ -59,6 +59,7 @@ const CONTAINER_COVER: Array[PackedScene] = [
 ]
 const MARKERS := preload("res://marker_catalog.gd")
 const MARKER_VIEW := preload("res://marker_view.gd")
+const OBJECTIVES := preload("res://objectives.gd")
 const PROJECTILE_SPEEDS := MARKERS.SPEEDS
 
 class LauncherBurst:
@@ -89,7 +90,9 @@ const MAGAZINES := MARKERS.MAGAZINES
 const RELOAD_TIMES := MARKERS.RELOADS
 const SHOT_INTERVALS := MARKERS.INTERVALS
 
-var marker_id := 0
+var marker_id := 7
+var primary_id := -1
+var ammo_store := {}
 var map_id := 0
 var outfit_color := Color("#63774b")
 var custom_layout: Dictionary = {}
@@ -181,6 +184,7 @@ var health := MAX_HEALTH
 var hit_row: HBoxContainer
 var armor_hit_style: StyleBoxFlat
 var supplies: SUPPLY_DROPS
+var objectives: OBJECTIVES
 var reload := 0.0
 var cooldown := 0.0
 var outcome := ""
@@ -342,6 +346,7 @@ func _ready() -> void:
 	create_loss_popup(overlay)
 	supplies = SUPPLY_DROPS.new(self)
 	add_child(supplies)
+	objectives = OBJECTIVES.new(self)
 	bot_ai = BOT_AI.new(self, difficulty)
 	if online_client == null or map_id > URBAN_MAP:
 		bot_ai.bake_map()
@@ -566,12 +571,14 @@ func start_match() -> void:
 		if player.has_meta(effect):
 			player.remove_meta(effect)
 	supplies.reset()
+	objectives.reset()
 	health = base_hit_limit()
 	time_left = TIMED_SECONDS
 	team_hits = [0, 0]
 	if touch != null:
 		touch.show()
 	update_hit_counter()
+	reset_loadout()
 	ammo = magazine_size()
 	reload = 0
 	cooldown = 0
@@ -649,6 +656,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			var door := nearest_door()
 			if door != null:
 				door.toggle_door()
+		if event.physical_keycode == gameplay_keys.swap:
+			swap_weapon()
+		if event.physical_keycode == gameplay_keys.sidearm:
+			switch_sidearm()
 		if event.keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			clear_trigger()
@@ -702,6 +713,10 @@ func _physics_process(delta: float) -> void:
 		update_hud()
 		return
 	supplies.update_drops(delta)
+	if online_client == null and outcome.is_empty() and countdown_left <= 0.0 and objectives.active():
+		objectives.update(delta)
+		if objectives.winner >= 0:
+			finish_objective(objectives.winner)
 	if go_left > 0.0:
 		go_left = maxf(0.0, go_left - delta)
 		if go_left == 0.0 and player_respawn_left <= 0.0:
@@ -746,6 +761,10 @@ func _physics_process(delta: float) -> void:
 		jump_held = touch.held("JUMP")
 		if touch.consume("FIRE"):
 			fire_requested = true
+		if touch.consume("SWAP"):
+			swap_weapon()
+		if touch.consume("SIDE"):
+			switch_sidearm()
 		if touch.consume("DOOR"):
 			var door := nearest_door()
 			if door != null:
@@ -951,6 +970,11 @@ func shoot(aiming: bool) -> void:
 		spread *= 1.0 + mini(sequence_shots - 1, 14) * 0.10
 	elif marker_id == MARKERS.CARBINE:
 		spread *= 1.0 + (sequence_shots - 1) * 0.27
+	var accurate_range: float = MARKERS.ACCURATE_RANGE[marker_id]
+	if accurate_range > 0.0:
+		var scan := trace(origin, origin - camera.global_basis.z * 70, player.get_rid())
+		var aimed_distance: float = origin.distance_to(scan.get("position", origin - camera.global_basis.z * 70))
+		spread *= 1.0 + maxf(0.0, aimed_distance - accurate_range) * 0.09 + aimed_distance / 90.0
 	var shot_direction := (-camera.global_basis.z + camera.global_basis.x * randf_range(-spread, spread)
 		+ camera.global_basis.y * randf_range(-spread, spread)).normalized()
 	var aim_end := origin + shot_direction * 70
@@ -1390,6 +1414,7 @@ func update_timed_respawns(delta: float) -> void:
 				coyote_left = 0.0
 				jump_buffer_left = 0.0
 				health = hit_limit(player)
+				reset_loadout()
 				ammo = magazine_size()
 				reload = 0.0
 				cooldown = 0.0
@@ -1557,6 +1582,15 @@ func create_loss_popup(overlay: CanvasLayer) -> void:
 	return_button.pressed.connect(return_from_loss)
 	layout.add_child(return_button)
 
+func finish_objective(team: int) -> void:
+	if team == 0:
+		if mobile_mode:
+			show_match_result("Objective captured! Your team wins the round.")
+		else:
+			outcome = "Objective captured! Your team wins the round. Press Enter to restart."
+	else:
+		show_match_result("The opposing team captured the objective.")
+
 func show_loss_popup() -> void:
 	show_match_result("Failed-No PTO Approved")
 
@@ -1631,7 +1665,7 @@ func update_hud() -> void:
 		message = "Tagged out · Your teammate is still playing"
 	if online_coop and coop_round_result != 0 and outcome.is_empty():
 		message = ("Round won" if coop_round_result == 1 else "Round lost") + " · Next round shortly"
-	var status := "Reloading" if reload > 0 else "%d / %d paintballs" % [ammo, magazine_size()]
+	var status := "%s  ·  " % MARKERS.NAMES[marker_id] + ("Reloading" if reload > 0 else "%d / %d paintballs" % [ammo, magazine_size()])
 	if player.get_meta("rapid_fire", false):
 		status += "   |   Rapid fire ×2"
 	var cloak := ceili(float(player.get_meta("cloak_seconds", 0.0)))
@@ -1651,6 +1685,11 @@ func update_hud() -> void:
 			hint = "Face the ladder and hold %s to climb" % control_labels.forward
 		elif nearest_door() != null:
 			hint = "%s open / close door" % control_labels.door
+		if online_client == null and supplies.nearest_weapon_drop() != null:
+			var near_weapon: Node = supplies.nearest_weapon_drop()
+			hint = ("%s swap to %s" % ["Tap SWAP to" if mobile_mode else control_labels.swap, near_weapon.NAMES[near_weapon.kind]] + ("   " + hint if not hint.is_empty() else ""))
+		if primary_id >= 0:
+			hint = (hint + "   " if not hint.is_empty() else "") + "%s switch to %s" % ["Tap SIDE to" if mobile_mode else control_labels.sidearm, "primary" if marker_id == MARKERS.PISTOL else "pistol"]
 		if player.hiding:
 			hint = ("HIDDEN   " + hint).strip_edges()
 		if not hint.is_empty():
@@ -1659,10 +1698,13 @@ func update_hud() -> void:
 	if timed_match:
 		var seconds := ceili(time_left)
 		summary = "%d:%02d   |   Hits: %d – %d" % [floori(seconds / 60.0), seconds % 60, team_hits[0], team_hits[1]]
+	if objectives != null and objectives.active() and online_client == null:
+		summary += "   |   " + objectives.status()
 	var controls := keyboard_hud
 	if mobile_mode:
 		controls = "Left stick: move    Drag right side: look    Double-tap right side: jump    AIM: tap to toggle"
 		touch.set_door_available(nearest_door() != null)
+		touch.set_weapon_buttons(online_client == null and supplies.nearest_weapon_drop() != null, primary_id >= 0)
 		if player.climbing:
 			message = "Move stick up/down to climb. Jump to let go."
 		elif player.near_ladder:
@@ -1729,10 +1771,74 @@ func build_field_day() -> void:
 	ramp.rotation.x = atan2(2.0, 5.5)
 
 
+func rebuild_marker_view() -> void:
+	var was_hidden: bool = marker_view != null and not marker_view.visible
+	if marker_view != null:
+		marker_view.queue_free()
+	marker_view = MARKER_VIEW.new()
+	camera.add_child(marker_view)
+	marker_view.build(marker_id, outfit_color)
+	marker_view.visible = not was_hidden
+	create_shot_audio()
+
+func equip_weapon(weapon: int) -> void:
+	if weapon == marker_id:
+		return
+	ammo_store[marker_id] = ammo
+	marker_id = weapon
+	ammo = int(ammo_store.get(weapon, MAGAZINES[weapon]))
+	reload = 0.0
+	cooldown = 0.3
+	clear_trigger()
+	if touch != null:
+		touch.cancel_aim()
+	rebuild_marker_view()
+
+# Everyone starts each round and each respawn with only the pistol.
+func reset_loadout() -> void:
+	primary_id = -1
+	ammo_store.clear()
+	var changed := marker_id != MARKERS.PISTOL
+	marker_id = MARKERS.PISTOL
+	if marker_view != null and changed:
+		rebuild_marker_view()
+
+func weapon_swap_allowed() -> bool:
+	return outcome == "" and countdown_left <= 0.0 and player_respawn_left <= 0.0 and online_client == null
+
+func swap_weapon() -> void:
+	if not weapon_swap_allowed():
+		return
+	var pickup: Node = supplies.nearest_weapon_drop()
+	if pickup == null:
+		return
+	var weapon: int = pickup.kind - supplies.PICKUP.WEAPON_BASE
+	var old := primary_id
+	var drop_point: Vector3 = player.global_position + (-player.global_basis.z) * 1.1 + Vector3.UP * 0.9
+	supplies.remove_pickup(pickup.id)
+	if old >= 0:
+		supplies.spawn_weapon_drop(old, drop_point, 30.0)
+		ammo_store.erase(old)
+	primary_id = weapon
+	ammo_store.erase(weapon)
+	if marker_id != MARKERS.PISTOL:
+		marker_id = MARKERS.PISTOL
+		ammo = int(ammo_store.get(MARKERS.PISTOL, MAGAZINES[MARKERS.PISTOL]))
+	equip_weapon(weapon)
+	supplies.notice = "Equipped " + MARKERS.NAMES[weapon]
+	supplies.notice_left = 2.5
+
+func switch_sidearm() -> void:
+	if not weapon_swap_allowed() or primary_id < 0:
+		return
+	equip_weapon(MARKERS.PISTOL if marker_id == primary_id else primary_id)
+
 func create_shot_audio() -> void:
+	if is_instance_valid(shot_audio):
+		shot_audio.queue_free()
 	shot_audio = AudioStreamPlayer.new()
 	shot_audio.stream = SHOT_SOUNDS[MARKER_VIEW.MODEL_IDS[marker_id]]
-	shot_audio.pitch_scale = [1.0, 1.0, 1.0, 1.16, 0.95, 1.09, 1.26][marker_id]
+	shot_audio.pitch_scale = [1.0, 1.0, 1.0, 1.16, 0.95, 1.09, 1.26, 1.05][marker_id]
 	shot_audio.volume_db = -13.0 if marker_id == MARKERS.SCOUT else 0.0
 	shot_audio.volume_db = -13.0
 	shot_audio.max_polyphony = 3

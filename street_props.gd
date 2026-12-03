@@ -79,6 +79,7 @@ const LABELS := {
 const LIGHTS := preload("res://map_lights.gd")
 const PONDS := preload("res://map_ponds.gd")
 const EFFECT_PROPS := preload("res://effect_props.gd")
+const FLAG_PROPS := preload("res://flag_props.gd")
 
 static func label_of(id: String) -> Array:
 	if LIGHTS.LABELS.has(id):
@@ -87,6 +88,8 @@ static func label_of(id: String) -> Array:
 		return [EDITOR_PARTS.FURNITURE[id], "FU"]
 	if PONDS.PLANTS.has(id):
 		return [PONDS.PLANTS[id], "SH"]
+	if FLAG_PROPS.LABELS.has(id):
+		return FLAG_PROPS.LABELS[id]
 	if EFFECT_PROPS.LABELS.has(id):
 		return EFFECT_PROPS.LABELS[id]
 	if EDITOR_PARTS.LABELS.has(id):
@@ -98,7 +101,7 @@ static func label_of(id: String) -> Array:
 	return ENTER[id]["label"]
 
 static func catalog() -> Array:
-	return LABELS.keys() + CLIMB.keys() + ENTER.keys() + EFFECT_PROPS.LABELS.keys() + LIGHTS.LABELS.keys() + PONDS.PLANTS.keys() + EDITOR_PARTS.FURNITURE.keys()
+	return LABELS.keys() + CLIMB.keys() + ENTER.keys() + EFFECT_PROPS.LABELS.keys() + FLAG_PROPS.LABELS.keys() + LIGHTS.LABELS.keys() + PONDS.PLANTS.keys() + EDITOR_PARTS.FURNITURE.keys()
 
 # Climbable props (ladder up to a standable top). parts: [kind, centre, size]; "cyl" size is (radius, height, radius).
 # ladder: face point (x, z) the ladder is on, outward normal (x, z), and the top height.
@@ -200,6 +203,13 @@ func place(arena: Node3D, name: String, at: Vector2, yaw: float, height: float =
 		node.rotation.y = yaw
 		node.set_meta("keep_radius", 0.0)
 		arena.add_child(node)
+	elif FLAG_PROPS.LABELS.has(name):
+		var flag := FLAG_PROPS.new()
+		flag.build(name, FLAG_PROPS.DEFAULT_RADIUS if width == 4.0 else width)
+		flag.position = Vector3(at.x, height, at.y)
+		flag.rotation.y = yaw
+		arena.add_child(flag)
+		node = flag
 	elif EFFECT_PROPS.LABELS.has(name):
 		var effect := EFFECT_PROPS.new()
 		effect.position = Vector3(at.x, height, at.y)

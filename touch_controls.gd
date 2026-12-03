@@ -12,7 +12,7 @@ const LOOK_RESPONSE := 24.0
 const LOOK_MAX_RATE := 3200.0
 const LOOK_EVENT_LIMIT := 90.0
 const LOOK_BACKLOG_LIMIT := 160.0
-const BUTTONS := ["FIRE_LEFT", "FIRE_RIGHT", "AIM", "CROUCH", "JUMP", "DOOR", "MENU"]
+const BUTTONS := ["FIRE_LEFT", "FIRE_RIGHT", "AIM", "CROUCH", "JUMP", "DOOR", "SWAP", "SIDE", "MENU"]
 
 var fingers := {}
 var move := Vector2.ZERO
@@ -20,6 +20,8 @@ var look_delta := Vector2.ZERO
 var move_origin := Vector2.ZERO
 var presses := {}
 var door_available := false
+var swap_available := false
+var side_available := false
 var aim_on := false
 var inset_left := 0.0
 var inset_right := 0.0
@@ -70,7 +72,7 @@ func button_radius(action: String) -> float:
 		"JUMP": return 54.0
 		"FIRE_LEFT", "FIRE_RIGHT": return 46.0
 		"AIM": return 44.0
-		"CROUCH", "DOOR": return 40.0
+		"CROUCH", "DOOR", "SWAP", "SIDE": return 40.0
 		"MENU": return 30.0
 		_: return BUTTON_RADIUS
 
@@ -84,6 +86,8 @@ func button_center(action: String) -> Vector2:
 		"AIM": return Vector2(right - 72 * factor, size.y - 192 * factor)
 		"CROUCH": return Vector2(right - 188 * factor, size.y - 196 * factor)
 		"DOOR": return Vector2(right - 72 * factor, size.y - 300 * factor)
+		"SWAP": return Vector2(right - 188 * factor, size.y - 310 * factor)
+		"SIDE": return Vector2(right - 72 * factor, size.y - 404 * factor)
 		_: return Vector2(right - 64 * factor, 59 * factor)
 
 func move_center() -> Vector2:
@@ -94,7 +98,7 @@ func button_at(point: Vector2) -> String:
 	var best := ""
 	var best_ratio := 1.0
 	for button in BUTTONS:
-		if button == "DOOR" and not door_available:
+		if not button_visible(button):
 			continue
 		var reach := (button_radius(button) + HIT_SLOP) * control_scale()
 		var ratio := point.distance_to(button_center(button)) / reach
@@ -102,6 +106,19 @@ func button_at(point: Vector2) -> String:
 			best = button
 			best_ratio = ratio
 	return best
+
+func button_visible(button: String) -> bool:
+	match button:
+		"DOOR": return door_available
+		"SWAP": return swap_available
+		"SIDE": return side_available
+	return true
+
+func set_weapon_buttons(swap: bool, side: bool) -> void:
+	if swap_available != swap or side_available != side:
+		swap_available = swap
+		side_available = side
+		queue_redraw()
 
 func set_door_available(available: bool) -> void:
 	if door_available != available:
@@ -152,7 +169,7 @@ func _input(event: InputEvent) -> void:
 			fingers[index] = action
 			if action.begins_with("FIRE"):
 				presses["FIRE"] = true
-			elif action in ["JUMP", "DOOR", "MENU"]:
+			elif action in ["JUMP", "DOOR", "SWAP", "SIDE", "MENU"]:
 				presses[action] = true
 			elif action == "AIM":
 				aim_on = not aim_on
@@ -203,7 +220,7 @@ func _draw() -> void:
 	draw_circle(center + move * radius * 0.7, 22 * factor, Color("#97d8d8d0"))
 	var font := ThemeDB.fallback_font
 	for action in BUTTONS:
-		if action == "DOOR" and not door_available:
+		if not button_visible(action):
 			continue
 		var point := button_center(action)
 		var caption: String = "FIRE" if action.begins_with("FIRE") else action

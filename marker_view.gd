@@ -1,10 +1,10 @@
 extends Node3D
 
 const HIP := Vector3(0.33, -0.305, -0.44)
-const MODEL_IDS := [0, 1, 2, 0, 0, 0, 0]
-const KICK := [0.055, 0.11, 0.145, 0.041, 0.061, 0.12, 0.031]
+const MODEL_IDS := [0, 1, 2, 0, 0, 0, 0, 0]
+const KICK := [0.055, 0.11, 0.145, 0.041, 0.061, 0.12, 0.031, 0.04]
 const MODEL_TINT := [Color.WHITE, Color.WHITE, Color.WHITE, Color("#53676e"),
-	Color("#63724d"), Color("#806148"), Color("#496d63")]
+	Color("#63724d"), Color("#806148"), Color("#496d63"), Color("#3d4247")]
 
 var muzzle: Marker3D
 var kind := 0
@@ -15,7 +15,7 @@ var moving_blend := 0.0
 const WEAPON_MODELS := preload("res://weapon_models.gd")
 const REAR_HAND := Vector3(0.012, -0.12, 0.05)
 const SUPPORT_HAND := [Vector3(-0.012, -0.074, -0.30), Vector3(-0.01, -0.097, -0.32), Vector3(0.0, -0.088, -0.385),
-	Vector3(-0.01, -0.074, -0.29), Vector3(-0.012, -0.074, -0.27), Vector3(-0.01, -0.108, -0.36), Vector3(-0.01, -0.097, -0.34)]
+	Vector3(-0.01, -0.074, -0.29), Vector3(-0.012, -0.074, -0.27), Vector3(-0.01, -0.108, -0.36), Vector3(-0.01, -0.097, -0.34), Vector3(-0.016, -0.1, -0.012)]
 var aim_position := Vector3(0.0, -0.06, -0.42)
 var sleeve: StandardMaterial3D
 var glove: StandardMaterial3D

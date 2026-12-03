@@ -150,7 +150,8 @@ static func build(root: Node3D, kind: int, accent: Color) -> Dictionary:
 		3: return smg(root, m)
 		4: return rifle(root, m, true, true)
 		5: return shotgun(root, m)
-		_: return sniper(root, m, true)
+		6: return sniper(root, m, true)
+		_: return pistol(root, m)
 
 static func pistol_grip(root: Node3D, m: Dictionary, z: float, material: Material, trigger_z := -0.03) -> void:
 	loft(root, [S(z - 0.012, -0.045, 0.0165, 0.021), S(z + 0.004, -0.11, 0.0185, 0.0215), S(z + 0.02, -0.175, 0.0175, 0.0225)], material, 0.7)
@@ -305,3 +306,14 @@ static func shotgun(root: Node3D, m: Dictionary) -> Dictionary:
 	pistol_grip(root, m, 0.03, wood, -0.02)
 	boxes(root, [[Vector3(0, 0.019, muzzle_z + 0.02), Vector3(0.0035, 0.012, 0.0035)], [Vector3(0, 0.02, -0.02), Vector3(0.012, 0.006, 0.05)]], m.steel)
 	return {"muzzle": Vector3(0, 0, muzzle_z - 0.004), "sight": 0.04}
+
+static func pistol(root: Node3D, m: Dictionary) -> Dictionary:
+	var muzzle_z := -0.2
+	# slide with front and rear serrations, barrel tip and frame
+	loft(root, [S(0.04, 0.012, 0.0125, 0.017), S(-0.02, 0.014, 0.0135, 0.019), S(-0.12, 0.014, 0.0135, 0.019), S(muzzle_z, 0.013, 0.0125, 0.017)], m.metal, 0.35)
+	loft(root, [S(muzzle_z, 0.013, 0.0125, 0.017), S(muzzle_z - 0.004, 0.013, 0.0105, 0.0145)], m.steel, 0.5)
+	loft(root, [S(0.04, -0.012, 0.0135, 0.016), S(-0.02, -0.014, 0.0145, 0.016), S(-0.14, -0.014, 0.0145, 0.014), S(-0.17, -0.012, 0.0135, 0.012)], m.rubber, 0.45)
+	boxes(root, [[Vector3(0.0138, 0.016, 0.0), Vector3(0.002, 0.012, 0.03)], [Vector3(0, 0.032, muzzle_z + 0.012), Vector3(0.004, 0.008, 0.006)], [Vector3(0, 0.03, 0.036), Vector3(0.016, 0.008, 0.008)]], m.steel)
+	pistol_grip(root, m, 0.03, m.rubber, -0.03)
+	magazine(root, m, 0.034, 0.06, 0.0, 0.021, m.steel)
+	return {"muzzle": Vector3(0, 0, muzzle_z - 0.006), "sight": 0.04}

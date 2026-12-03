@@ -111,8 +111,11 @@ func update_drops(delta: float) -> void:
 	for id in drops.keys():
 		var pickup: PICKUP = drops[id]
 		pickup.advance(delta, space, excluded)
-		if pickup.age >= PICKUP.LIFETIME or pickup.position.y < -2.0:
+		if pickup.age >= pickup.lifetime or pickup.position.y < -2.0:
 			remove_pickup(id)
+		elif pickup.kind >= PICKUP.WEAPON_BASE:
+			if pickup.landed:
+				bot_takes_weapon(id, pickup)
 		elif authoritative and pickup.landed:
 			var collector := closest_collector(pickup, bodies, space, excluded)
 			if collector != null:
@@ -157,7 +160,7 @@ func location_occupied(origin: Vector3) -> bool:
 
 func next_item() -> int:
 	if item_pool.is_empty():
-		item_pool.assign(range(PICKUP.NAMES.size()))
+		item_pool.assign(range(PICKUP.NAMES.size() if arena.online_client == null else PICKUP.WEAPON_BASE))
 		item_pool.shuffle()
 		if item_pool.back() == last_kind:
 			var swap_index := randi_range(0, item_pool.size() - 2)
@@ -165,6 +168,48 @@ func next_item() -> int:
 			item_pool[swap_index] = last_kind
 	last_kind = item_pool.pop_back()
 	return last_kind
+
+func spawn_weapon_drop(weapon: int, origin: Vector3, seconds: float) -> void:
+	serial += 1
+	spawn(serial, PICKUP.WEAPON_BASE + weapon, origin)
+	drops[serial].lifetime = seconds
+
+# Nearest landed weapon drop within prompt range of the player, or null.
+func nearest_weapon_drop() -> PICKUP:
+	var best: PICKUP
+	var best_distance := PICKUP.WEAPON_PROMPT_RANGE
+	for pickup: PICKUP in drops.values():
+		if pickup.kind < PICKUP.WEAPON_BASE or not pickup.landed:
+			continue
+		var distance: float = arena.player.global_position.distance_to(pickup.global_position - Vector3.UP * PICKUP.REST_HEIGHT)
+		if distance <= best_distance:
+			best = pickup
+			best_distance = distance
+	return best
+
+func nearest_weapon_drop_for(point: Vector3, limit: float) -> PICKUP:
+	var best: PICKUP
+	var best_distance := limit
+	for pickup: PICKUP in drops.values():
+		if pickup.kind < PICKUP.WEAPON_BASE or not pickup.landed:
+			continue
+		var distance := Vector2(point.x, point.z).distance_to(Vector2(pickup.position.x, pickup.position.z))
+		if distance <= best_distance:
+			best = pickup
+			best_distance = distance
+	return best
+
+# Bots swap automatically when they walk over a weapon while still on the pistol.
+func bot_takes_weapon(id: int, pickup: PICKUP) -> void:
+	for bot in arena.bots:
+		if not is_instance_valid(bot) or bot.collision_layer == 0:
+			continue
+		if int(bot.get_meta("marker", 7)) != arena.MARKERS.PISTOL:
+			continue
+		if Vector2(bot.position.x, bot.position.z).distance_to(Vector2(pickup.position.x, pickup.position.z)) <= PICKUP.BOT_PICKUP_RANGE:
+			arena.bot_ai.equip(bot, pickup.kind - PICKUP.WEAPON_BASE)
+			remove_pickup(id)
+			return
 
 func closest_collector(pickup: PICKUP, bodies: Array[CharacterBody3D], space: PhysicsDirectSpaceState3D, excluded: Array[RID]) -> CharacterBody3D:
 	var closest: CharacterBody3D
