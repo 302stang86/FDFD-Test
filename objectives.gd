@@ -17,19 +17,64 @@ var winner := -1
 func _init(owner_arena: Node3D) -> void:
 	arena = owner_arena
 
+const DEFAULT_RADIUS := {"flag_red": 6.0, "flag_blue": 6.0, "flag_green": 7.0}
+
+var auto_nodes: Array[Node] = []
+
+# Rule 2 is Capture the Flag (red and blue flags), rule 3 is King of the Hill (green flag).
+func wanted_flags() -> Array[String]:
+	if arena.rule_mode == 2:
+		return ["flag_red", "flag_blue"]
+	if arena.rule_mode == 3:
+		return ["flag_green"]
+	return []
+
 func reset() -> void:
+	for node in auto_nodes:
+		if is_instance_valid(node):
+			node.queue_free()
+	auto_nodes.clear()
 	zones.clear()
 	winner = -1
+	var wanted := wanted_flags()
+	var found := {}
 	for node in arena.get_tree().get_nodes_in_group("objective_flag"):
 		if not is_instance_valid(node) or not arena.is_ancestor_of(node) or node.has_meta("ghost"):
 			continue
 		var id := String(node.get_meta("flag_id", ""))
-		var attackers: Array = [0, 1] if id == "flag_green" else ([0] if id == "flag_red" else [1])
-		var timers := {}
-		for team in attackers:
-			timers[team] = CAPTURE_SECONDS
-		zones.append({"id": id, "point": node.global_position, "radius": float(node.get_meta("capture_radius", 6.0)),
-			"attackers": attackers, "timers": timers, "state": ""})
+		node.visible = wanted.has(id)
+		if not wanted.has(id) or found.has(id):
+			continue
+		found[id] = true
+		add_zone(id, node.global_position, float(node.get_meta("capture_radius", 6.0)))
+	for id in wanted:
+		if not found.has(id):
+			add_default_flag(id)
+
+func add_zone(id: String, point: Vector3, radius: float) -> void:
+	var attackers: Array = [0, 1] if id == "flag_green" else ([0] if id == "flag_red" else [1])
+	var timers := {}
+	for team in attackers:
+		timers[team] = CAPTURE_SECONDS
+	zones.append({"id": id, "point": point, "radius": radius, "attackers": attackers, "timers": timers, "state": ""})
+
+# Maps without the needed flag get one near each team's spawn (hill at the center).
+func add_default_flag(id: String) -> void:
+	var home := Vector2(arena.spawn.x, arena.spawn.z)
+	if home.length() < 8.0:
+		home = Vector2(0.0, 14.0)
+	var at := Vector2.ZERO
+	if id == "flag_blue":
+		at = home * 0.7
+	elif id == "flag_red":
+		at = -home * 0.7
+	var ground: Dictionary = arena.trace(Vector3(at.x, 40.0, at.y), Vector3(at.x, -5.0, at.y), arena.player.get_rid())
+	var height: float = ground.get("position", Vector3(at.x, 0.0, at.y)).y
+	var radius: float = DEFAULT_RADIUS[id]
+	var node: Node3D = arena.STREET_PROPS.new().place(arena, id, at, 0.0, height, 1.0, false, radius)
+	if node != null:
+		auto_nodes.append(node)
+	add_zone(id, Vector3(at.x, height, at.y), radius)
 
 func active() -> bool:
 	return not zones.is_empty()

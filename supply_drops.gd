@@ -114,7 +114,7 @@ func update_drops(delta: float) -> void:
 		if pickup.age >= pickup.lifetime or pickup.position.y < -2.0:
 			remove_pickup(id)
 		elif pickup.kind >= PICKUP.WEAPON_BASE:
-			if pickup.landed:
+			if pickup.landed and authoritative:
 				bot_takes_weapon(id, pickup)
 		elif authoritative and pickup.landed:
 			var collector := closest_collector(pickup, bodies, space, excluded)
@@ -160,7 +160,7 @@ func location_occupied(origin: Vector3) -> bool:
 
 func next_item() -> int:
 	if item_pool.is_empty():
-		item_pool.assign(range(PICKUP.NAMES.size() if arena.online_client == null else PICKUP.WEAPON_BASE))
+		item_pool.assign(range(PICKUP.NAMES.size()))
 		item_pool.shuffle()
 		if item_pool.back() == last_kind:
 			var swap_index := randi_range(0, item_pool.size() - 2)
@@ -209,6 +209,8 @@ func bot_takes_weapon(id: int, pickup: PICKUP) -> void:
 		if Vector2(bot.position.x, bot.position.z).distance_to(Vector2(pickup.position.x, pickup.position.z)) <= PICKUP.BOT_PICKUP_RANGE:
 			arena.bot_ai.equip(bot, pickup.kind - PICKUP.WEAPON_BASE)
 			remove_pickup(id)
+			if arena.online_client != null:
+				arena.online_client.send(JSON.stringify({"g": [id, 0]}))
 			return
 
 func closest_collector(pickup: PICKUP, bodies: Array[CharacterBody3D], space: PhysicsDirectSpaceState3D, excluded: Array[RID]) -> CharacterBody3D:
@@ -244,6 +246,11 @@ func remove_pickup(id: int) -> void:
 
 func receive(dropped: Array, collected: Array) -> void:
 	if arena.online_host:
+		# The host decides every pickup except weapon swaps, which the guest reports.
+		for entry in collected:
+			var taken := int(entry[0])
+			if drops.has(taken) and drops[taken].kind >= PICKUP.WEAPON_BASE:
+				remove_pickup(taken)
 		return
 	for entry in dropped:
 		var id := int(entry[0])

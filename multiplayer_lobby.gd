@@ -213,8 +213,8 @@ const BROWSER_CLIENT := """
       }
       if (!seat.host && Array.isArray(message.d) && message.d.length === 5 && drops.length < 24 &&
           message.d.every(Number.isFinite) && Number.isSafeInteger(message.d[0]) && message.d[0] > 0 &&
-          Number.isInteger(message.d[1]) && message.d[1] >= 0 && message.d[1] <= 5) drops.push(message.d);
-      if (!seat.host && Array.isArray(message.g) && message.g.length === 2 && pickups.length < 24 &&
+          Number.isInteger(message.d[1]) && message.d[1] >= 0 && message.d[1] <= 12) drops.push(message.d);
+      if (Array.isArray(message.g) && message.g.length === 2 && pickups.length < 24 &&
           Number.isSafeInteger(message.g[0]) && message.g[0] > 0 && [0, 1].includes(message.g[1])) pickups.push(message.g);
       if (Array.isArray(message.s) && message.s.length === 7 && message.s.every(Number.isFinite) && shots.length < 24) shots.push(message.s);
       if (!seat.host && state.mode === 'coop') {
