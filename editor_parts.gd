@@ -1,7 +1,6 @@
 extends RefCounted
 
 const LEAF_BARRIER := 1 << 17
-const LADDER := preload("res://ladder.gd")
 const BUILDING_SURFACE := preload("res://building_surface.gdshader")
 const STORY_HEIGHT := 2.5
 const STORY_COUNT := 4
@@ -204,22 +203,41 @@ static func build_flight(root: StaticBody3D, from: Vector3, to: Vector3, steps: 
 static func build_oak(root: StaticBody3D) -> void:
 	var bark := Color("#695140")
 	var leaf := Color("#456635")
-	var deck := 6.25
-	block(root, Vector3(0, 3.25, 0), Vector3(0.76, 6.5, 0.78), bark, true)
-	block(root, Vector3(0.45, deck - 0.14, -0.42), Vector3(3.45, 0.28, 2.8), bark, true)
-	var ladder := LADDER.new()
-	ladder.position = Vector3(0.63, deck, 1.04)
-	var zone := CollisionShape3D.new()
-	var reach := BoxShape3D.new()
-	reach.size = Vector3(0.85, deck + 0.3, 0.75)
-	zone.shape = reach
-	zone.position = Vector3(0, -deck / 2 + 0.05, 0.16)
-	ladder.add_child(zone)
-	root.add_child(ladder)
-	for side in [-0.23, 0.23]:
-		block(root, Vector3(0.63 + side, deck / 2, 0.91), Vector3(0.055, deck, 0.055), bark.darkened(0.24), false)
-	for i in 20:
-		block(root, Vector3(0.63, 0.24 + i * 0.30, 0.91), Vector3(0.46, 0.045, 0.055), bark.darkened(0.1), false)
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.30
+	trunk.bottom_radius = 0.46
+	trunk.height = 6.6
+	trunk.radial_segments = 10
+	display(root, trunk, Vector3(0, 3.3, 0), bark)
+	var flare := CylinderMesh.new()
+	flare.top_radius = 0.46
+	flare.bottom_radius = 0.66
+	flare.height = 0.7
+	flare.radial_segments = 10
+	display(root, flare, Vector3(0, 0.35, 0), bark.darkened(0.08))
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.42
+	shape.height = 6.6
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	collider.position = Vector3(0, 3.3, 0)
+	root.add_child(collider)
+	for limb in [[Vector3(0, 6.0, 0), Vector3(-1.5, 7.3, -0.6)], [Vector3(0, 6.2, 0), Vector3(1.4, 7.4, 0.5)]]:
+		var branch := CylinderMesh.new()
+		var span: Vector3 = limb[1] - limb[0]
+		branch.top_radius = 0.09
+		branch.bottom_radius = 0.18
+		branch.height = span.length()
+		branch.radial_segments = 6
+		var piece := MeshInstance3D.new()
+		piece.mesh = branch
+		var surface := StandardMaterial3D.new()
+		surface.albedo_color = bark
+		surface.roughness = 0.92
+		piece.material_override = surface
+		piece.position = limb[0] + span * 0.5
+		piece.basis = Basis(Quaternion(Vector3.UP, span.normalized()))
+		root.add_child(piece)
 	var foliage := StaticBody3D.new()
 	foliage.collision_layer = LEAF_BARRIER
 	foliage.collision_mask = 0

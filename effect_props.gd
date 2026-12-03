@@ -37,9 +37,21 @@ func build(id: String, preview_only: bool) -> void:
 	lamp.omni_attenuation = 1.45
 	lamp.position = origin + Vector3.UP * (0.45 if barrel else 0.13)
 	add_child(lamp)
-	for index in 5:
+	for index in (7 if barrel else 9):
 		var puff := billboard(SMOKE)
-		puff.material_override.set_shader_parameter("seed", float(index) * 7.3)
+		var surface := puff.material_override as ShaderMaterial
+		surface.set_shader_parameter("seed", float(index) * 7.3)
+		if barrel:
+			surface.set_shader_parameter("tint", Color("#6f6a66"))
+			surface.set_shader_parameter("shade", Color("#1d1a19"))
+			surface.set_shader_parameter("glow", Color("#ff7a26"))
+			surface.set_shader_parameter("glow_strength", 0.55)
+		else:
+			# road-flare smoke: vivid red-pink with a deep crimson shadow side
+			surface.set_shader_parameter("tint", Color("#ff4a3d"))
+			surface.set_shader_parameter("shade", Color("#6e0d12"))
+			surface.set_shader_parameter("glow", Color("#ff2a1a"))
+			surface.set_shader_parameter("glow_strength", 0.9)
 		smoke.append(puff)
 	update_effect(origin)
 
@@ -53,11 +65,19 @@ func update_effect(origin: Vector3) -> void:
 	var flutter := sin(phase * 13.0) * 0.13 + sin(phase * 21.0) * 0.05
 	lamp.light_energy = (2.0 if barrel else 1.65) * (1.0 + flutter)
 	for index in smoke.size():
-		var age := fposmod(phase * (0.32 if barrel else 0.49) + float(index) / smoke.size(), 1.0)
+		var age := fposmod(phase * (0.26 if barrel else 0.30) + float(index) / smoke.size(), 1.0)
 		var puff := smoke[index]
-		puff.position = origin + Vector3(age * (0.58 if barrel else 1.25), age * (2.2 if barrel else 0.78), sin(age * 3.0 + index) * age * 0.24)
-		puff.scale = Vector3(0.34, 0.35, 1).lerp(Vector3(1.55, 1.45, 1), age)
-		puff.material_override.set_shader_parameter("opacity", sin(age * PI) * (0.25 if barrel else 0.33))
+		# rises, then bends downwind as it spreads and thins out
+		var wind := age * age * (1.1 if barrel else 1.9)
+		var rise := age * (2.5 if barrel else 1.7)
+		var drift := sin(age * 3.1 + float(index) * 1.7) * age * 0.28
+		puff.position = origin + Vector3(wind + drift, rise, drift * 0.6)
+		var spread := (Vector3(0.40, 0.42, 1) if barrel else Vector3(0.34, 0.36, 1)).lerp(Vector3(2.0, 1.9, 1) if barrel else Vector3(2.6, 2.4, 1), pow(age, 0.7))
+		puff.scale = spread
+		var fade := smoothstep(0.0, 0.10, age) * (1.0 - smoothstep(0.55, 1.0, age))
+		var surface := puff.material_override as ShaderMaterial
+		surface.set_shader_parameter("age", age)
+		surface.set_shader_parameter("opacity", fade * (0.62 if barrel else 0.78))
 
 func billboard(shader: Shader) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
