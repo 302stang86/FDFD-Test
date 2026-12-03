@@ -76,6 +76,33 @@ func add_default_flag(id: String) -> void:
 		auto_nodes.append(node)
 	add_zone(id, Vector3(at.x, height, at.y), radius)
 
+func snapshot() -> Array:
+	var values := [winner, -1.0, -1.0, -1.0, -1.0]
+	for zone in zones:
+		var timers: Dictionary = zone["timers"]
+		match zone["id"]:
+			"flag_red": values[1] = snappedf(timers[0], 0.1)
+			"flag_blue": values[2] = snappedf(timers[1], 0.1)
+			"flag_green":
+				values[3] = snappedf(timers[0], 0.1)
+				values[4] = snappedf(timers[1], 0.1)
+	return values
+
+# The guest never runs the capture itself; it shows the host's timers and result.
+func apply_snapshot(values) -> void:
+	if not values is Array or values.size() != 5:
+		return
+	winner = clampi(int(values[0]), -1, 1)
+	for zone in zones:
+		var parts: Array[String] = []
+		var picks: Array = [[1, 0]] if zone["id"] == "flag_red" else ([[2, 1]] if zone["id"] == "flag_blue" else [[3, 0], [4, 1]])
+		for pick in picks:
+			var remaining := clampf(float(values[pick[0]]), 0.0, CAPTURE_SECONDS)
+			zone["timers"][pick[1]] = remaining
+			if remaining < CAPTURE_SECONDS - 0.05:
+				parts.append("%s capturing %d s" % [TEAM_NAMES[pick[1]], ceili(remaining)])
+		zone["state"] = ", ".join(parts)
+
 func active() -> bool:
 	return not zones.is_empty()
 
@@ -90,6 +117,9 @@ func count_in(zone: Dictionary, team: int) -> int:
 		total += 1
 	for bot in arena.bots:
 		if is_instance_valid(bot) and bot.collision_layer != 0 and int(bot.get_meta("team", 1)) == team and inside(bot, zone):
+			total += 1
+	if arena.online_client != null and is_instance_valid(arena.opponent) and arena.has_opponent_pose and arena.opponent.collision_layer != 0:
+		if team == (0 if arena.online_coop else 1) and inside(arena.opponent, zone):
 			total += 1
 	return total
 

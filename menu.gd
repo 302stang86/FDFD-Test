@@ -979,7 +979,7 @@ func play_match(replacement: DEV_BOT = null) -> void:
 	hide()
 	add_child(arena)
 
-func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, arena_id: int, coop: bool, difficulty: int) -> void:
+func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, arena_id: int, coop: bool, difficulty: int, rule := 0) -> void:
 	if is_instance_valid(arena):
 		lobby.leave_match()
 		return
@@ -995,6 +995,7 @@ func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, a
 	arena.online_host = host
 	arena.online_coop = coop
 	arena.difficulty = difficulty
+	arena.rule_mode = rule if rule in [0, 2, 3] else 0
 	arena.opponent_skin = opponent_skin
 	arena.marker_id = MARKER_CATALOG.PISTOL
 	arena.map_id = clampi(arena_id, 0, 2) if map_layout.is_empty() else 3
