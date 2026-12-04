@@ -13,6 +13,11 @@ const AIM_SPREAD := [0.105, 0.071, 0.045]
 const THINK_INTERVAL := [0.36, 0.26, 0.19]
 const SHARE_CHANCE := [0.55, 0.83, 1.0]
 const STANDOFF := [6.0, 9.0, 17.0, 12.5, 10.5]
+const ARRIVE_DISTANCE := 1.6
+const PATROL_TIMEOUT := 25.0
+const STALL_SECONDS := 1.5
+const UNSEEN_COVER_SECONDS := 2.5
+const PERCH_SECONDS := 7.0
 
 class BotState:
 	var role: int
@@ -56,6 +61,21 @@ class BotState:
 	var climb_left := 0.0
 	var flank_goal := Vector3.INF
 	var flank_focus := Vector3.INF
+	var patrol_left := 0.0
+	var lurk_spot := Vector3.INF
+	var lurk_left := 0.0
+	var lurk_timeout := 0.0
+	var lurk_cooldown := 0.0
+	var objective_hold := 0.0
+	var objective_arrived := false
+	var perch_time := 0.0
+	var perch_cooldown := 0.0
+	var unseen_time := 0.0
+	var search_angle := 0.0
+	var strafe_goal := Vector3.INF
+	var strafe_left := 0.0
+	var stall_time := 0.0
+	var stall_anchor := Vector3.INF
 
 var states: Dictionary = {}
 var team_reports: Dictionary = {}
@@ -145,7 +165,9 @@ func register(bot: CharacterBody3D, team: int, index: int, skin: int) -> void:
 	bot_state.marker = MARKERS[bot_state.role]
 	bot_state.ammo = arena.MAGAZINES[bot_state.marker]
 	bot_state.facing = Vector3(-bot.position.x, 0, -bot.position.z).normalized()
-	bot_state.patrol = Vector3(randf_range(-13, 13), 0.1, randf_range(-12, 12))
+	bot_state.patrol = Vector3.INF
+	bot_state.search_angle = fmod(index * 2.4, TAU)
+	bot_state.lurk_cooldown = randf_range(3.0, 9.0)
 	bot_state.think_left = 0.12 * index
 	bot_state.tactic_refresh = fmod(0.071 * index, 0.5)
 	bot_state.flank = 1.0 if index % 2 == 0 else -1.0
@@ -204,6 +226,8 @@ func hit(bot: CharacterBody3D, from: Vector3) -> void:
 	bot_state.think_left = 0.0
 	bot_state.path.clear()
 	bot_state.destination = Vector3.INF
+	end_lurk(bot_state)
+	bot_state.strafe_left = 0.0
 
 func update(delta: float) -> void:
 	for team in team_reports.keys():
@@ -229,6 +253,10 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	state.jump_left = maxf(0.0, state.jump_left - delta)
 	state.cover_refresh -= delta
 	state.hide_left -= delta
+	state.patrol_left -= delta
+	state.lurk_cooldown -= delta
+	state.perch_cooldown -= delta
+	state.strafe_left -= delta
 	if state.reload_left > 0.0:
 		state.reload_left = maxf(0.0, state.reload_left - delta)
 		if state.reload_left == 0.0:
@@ -265,7 +293,23 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 		state.tactic.clear()
 		state.hide_cooldown = 2.0
 	bot.set_meta("tactical_hidden", concealed)
-	var under_cover := concealed or (hiding and bot.position.distance_to(state.cover) < 1.05)
+	var idle := state.action == "patrol"
+	var lurking := idle and state.lurk_left > 0.0 and flat_distance(bot.position, state.lurk_spot) < 1.0
+	var holding := idle and state.objective_hold > 0.0
+	if lurking or holding:
+		# Stay low and sweep the view so a hidden bot still spots passers-by.
+		state.facing = state.facing.rotated(Vector3.UP, state.flank * 1.1 * delta).normalized()
+		if lurking:
+			state.lurk_left -= delta
+			if state.lurk_left <= 0.0:
+				end_lurk(state)
+		else:
+			state.objective_hold -= delta
+	elif idle and state.lurk_left > 0.0:
+		state.lurk_timeout -= delta
+		if state.lurk_timeout <= 0.0:
+			end_lurk(state)
+	var under_cover := concealed or lurking or holding or (hiding and bot.position.distance_to(state.cover) < 1.05)
 	arena.set_bot_crouch(bot, under_cover)
 	var ambush := false
 	if concealed and is_instance_valid(state.target):
@@ -280,7 +324,178 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 			state.tactic.clear()
 			state.hide_cooldown = 2.0
 	follow_path(bot, state, delta)
+	watch_for_stall(bot, state, delta, lurking or holding or concealed)
 	update_laser(bot, state)
+
+# A patrolling bot that stops making progress without meaning to gets a new goal.
+func watch_for_stall(bot: CharacterBody3D, state: BotState, delta: float, resting: bool) -> void:
+	var travelling := state.path_index < state.path.size()
+	var perched := state.perch_time > 0.0
+	if resting or perched or (state.action != "patrol" and not travelling) or not state.stall_anchor.is_finite() or flat_distance(bot.position, state.stall_anchor) > 0.5:
+		state.stall_anchor = bot.position
+		state.stall_time = 0.0
+		return
+	state.stall_time += delta
+	if state.stall_time < STALL_SECONDS:
+		return
+	state.stall_time = 0.0
+	state.path.clear()
+	state.destination = Vector3.INF
+	state.patrol = Vector3.INF
+	state.objective_point = Vector3.INF
+	state.strafe_left = 0.0
+	state.cover_refresh = 0.0
+	state.flank_focus = Vector3.INF
+	state.tactic.clear()
+	state.tactic_refresh = 2.0
+	state.search_angle += 1.8
+	end_lurk(state)
+
+func flat_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+func reachable(from: Vector3, to: Vector3, slack: float = 1.2) -> bool:
+	var path := NavigationServer3D.map_get_path(nav_region.get_navigation_map(), from, to, true)
+	return not path.is_empty() and flat_distance(path[-1], to) <= slack and absf(path[-1].y - to.y) <= 1.2
+
+# Pick a reachable point anywhere in the arena, away from where teammates are already headed.
+func pick_patrol(bot: CharacterBody3D, state: BotState) -> Vector3:
+	var pool: Array[Vector3] = arena.respawn_candidates.duplicate()
+	pool.shuffle()
+	var lead := hunting_lead(state) if randf() < 0.65 else Vector3.INF
+	var best := Vector3.INF
+	var best_score := -INF
+	for point: Vector3 in pool:
+		var distance := flat_distance(bot.position, point)
+		var score := randf() * 20.0 - (30.0 if distance < 12.0 else 0.0) - distance * 0.1
+		if lead.is_finite():
+			score -= flat_distance(point, lead) * 0.9
+		for teammate in states:
+			var other: BotState = states[teammate]
+			if teammate == bot or other.team != state.team:
+				continue
+			if other.patrol.is_finite() and flat_distance(other.patrol, point) < 12.0:
+				score -= 18.0
+			if flat_distance(teammate.position, point) < 9.0:
+				score -= 8.0
+		if score > best_score and reachable(bot.position, point):
+			best = point
+			best_score = score
+	if best.is_finite():
+		return best
+	var offset := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU) * randf_range(5.0, 11.0)
+	return NavigationServer3D.map_get_closest_point(nav_region.get_navigation_map(), bot.position + offset)
+
+# A deliberately rough idea of where one opponent is, so searches on big maps make contact.
+func hunting_lead(state: BotState) -> Vector3:
+	var opponents: Array = arena.bots.filter(func(other) -> bool: return int(other.get_meta("team", 0)) != state.team)
+	if state.team != 0 and arena.player.collision_layer != 0:
+		opponents.append(arena.player)
+	opponents = opponents.filter(func(other) -> bool: return float(other.get_meta("cloak_seconds", 0.0)) <= 0.0 and not other.get_meta("tactical_hidden", false))
+	if opponents.is_empty():
+		return Vector3.INF
+	var quarry: Node3D = opponents.pick_random()
+	return quarry.position + Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU) * randf_range(4.0, 12.0)
+
+# Several tries at a zone point, keeping the one with the most room from teammates.
+func spread_objective_goal(bot: CharacterBody3D, state: BotState) -> Vector3:
+	var best := Vector3.INF
+	var best_room := -INF
+	for attempt in range(6):
+		var point: Vector3 = arena.objectives.goal_for(state.team, state.flank < 0.0)
+		if not point.is_finite():
+			return point
+		var room := minf(flat_distance(bot.position, point), 4.0)
+		for teammate in states:
+			var other: BotState = states[teammate]
+			if teammate != bot and other.team == state.team and other.objective_point.is_finite():
+				room = minf(room, flat_distance(other.objective_point, point))
+		if room > best_room:
+			best = point
+			best_room = room
+	return best
+
+# Only the closest pistol carrier on a team goes after a given weapon drop.
+func claimable_weapon(bot: CharacterBody3D, state: BotState, limit: float) -> Vector3:
+	var drop = arena.supplies.nearest_weapon_drop_for(bot.position, limit)
+	if drop == null:
+		return Vector3.INF
+	var mine := flat_distance(bot.position, drop.position)
+	for teammate in states:
+		var other: BotState = states[teammate]
+		if teammate != bot and other.team == state.team and other.marker == arena.MARKERS.PISTOL and flat_distance(teammate.position, drop.position) < mine:
+			return Vector3.INF
+	var goal := Vector3(drop.position.x, bot.position.y, drop.position.z)
+	return goal if reachable(bot.position, goal, 0.8) else Vector3.INF
+
+func start_lurk(bot: CharacterBody3D, state: BotState) -> bool:
+	var taken: Array[Vector3] = []
+	for teammate in states:
+		var other: BotState = states[teammate]
+		if teammate != bot and other.team == state.team:
+			taken.append(teammate.position)
+			if other.lurk_left > 0.0:
+				taken.append(other.lurk_spot)
+	var spot: Vector3 = tactical_nodes.lurk_spot(bot, nav_region.get_navigation_map(), taken)
+	if not spot.is_finite():
+		state.lurk_cooldown = 3.0
+		return false
+	state.lurk_spot = spot
+	state.lurk_left = randf_range(2.5, 4.0) + maxf(0.0, float(state.personality[6])) * 1.5
+	state.lurk_timeout = 9.0
+	return true
+
+func end_lurk(state: BotState) -> void:
+	if state.lurk_left <= 0.0 and not state.lurk_spot.is_finite():
+		return
+	state.lurk_left = 0.0
+	state.lurk_spot = Vector3.INF
+	state.lurk_cooldown = randf_range(16.0, 26.0) - float(state.personality[6]) * 4.0
+
+# Idle behavior: hold objectives, duck into cover now and then, otherwise keep searching.
+func patrol_think(bot: CharacterBody3D, state: BotState) -> void:
+	var objective: bool = arena.objectives != null and arena.objectives.active()
+	if state.lurk_left > 0.0:
+		set_destination(bot, state, state.lurk_spot)
+		return
+	if not objective and state.lurk_cooldown <= 0.0:
+		var chance := clampf(0.5 + float(state.personality[6]) * 0.35, 0.15, 0.9)
+		if randf() < chance and start_lurk(bot, state):
+			set_destination(bot, state, state.lurk_spot)
+			return
+		state.lurk_cooldown = maxf(state.lurk_cooldown, 6.0)
+	var goal := Vector3.INF
+	if objective:
+		var arrived := state.objective_point.is_finite() and flat_distance(bot.position, state.objective_point) < ARRIVE_DISTANCE
+		if arrived and not state.objective_arrived:
+			state.objective_hold = randf_range(2.0, 4.5)
+			state.objective_arrived = true
+		if not state.objective_point.is_finite() or (arrived and state.objective_hold <= 0.0):
+			state.objective_point = spread_objective_goal(bot, state)
+			state.objective_arrived = false
+		if state.objective_point.is_finite():
+			goal = Vector3(state.objective_point.x, bot.position.y, state.objective_point.z)
+	if not goal.is_finite():
+		if not state.patrol.is_finite() or flat_distance(bot.position, state.patrol) < ARRIVE_DISTANCE or state.patrol_left <= 0.0:
+			state.patrol = pick_patrol(bot, state)
+			state.patrol_left = PATROL_TIMEOUT
+		goal = state.patrol
+	if state.marker == arena.MARKERS.PISTOL and arena.supplies != null:
+		var weapon := claimable_weapon(bot, state, 12.0 if objective else 32.0)
+		if weapon.is_finite():
+			goal = weapon
+			state.objective_hold = 0.0
+	if state.role == Role.MARKSMAN and not objective and state.perch_cooldown <= 0.0 and not high_ground.is_empty():
+		var perch := elevated_position(bot, state, goal)
+		if perch.is_finite():
+			goal = perch
+			if bot.position.distance_to(perch) < 1.2:
+				state.perch_time += THINK_INTERVAL[difficulty]
+				state.facing = state.facing.rotated(Vector3.UP, state.flank * 0.35).normalized()
+				if state.perch_time >= PERCH_SECONDS:
+					state.perch_time = 0.0
+					state.perch_cooldown = 20.0
+	set_destination(bot, state, goal)
 
 func tick_climb(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	var top: Vector3 = state.tactic["top"]
@@ -311,6 +526,7 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 		state.burst_left = 0
 		state.target = target
 	var visible := is_instance_valid(target)
+	state.unseen_time = 0.0 if visible else state.unseen_time + THINK_INTERVAL[difficulty]
 	if visible:
 		state.memory = target.position
 		state.memory_left = 5.0
@@ -332,24 +548,11 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 		state.camp_time = 0.0
 		state.camp_anchor = Vector3.INF
 		state.action = "patrol"
-		var objective_goal := Vector3.INF
-		if arena.objectives != null and arena.objectives.active():
-			if not state.objective_point.is_finite() or bot.position.distance_to(state.objective_point) < 1.6:
-				state.objective_point = arena.objectives.goal_for(state.team, state.flank < 0.0)
-			objective_goal = state.objective_point
-		if bot.position.distance_to(state.patrol) < 1.4:
-			state.patrol = Vector3(randf_range(-17, 17), 0.1, randf_range(-15, 15))
-		var patrol := state.patrol
-		if objective_goal.is_finite():
-			patrol = Vector3(objective_goal.x, bot.position.y, objective_goal.z)
-		if state.marker == arena.MARKERS.PISTOL and arena.supplies != null:
-			var weapon_drop = arena.supplies.nearest_weapon_drop_for(bot.position, 12.0 if objective_goal.is_finite() else 32.0)
-			if weapon_drop != null:
-				patrol = Vector3(weapon_drop.position.x, bot.position.y, weapon_drop.position.z)
-		if state.role == Role.MARKSMAN and not high_ground.is_empty():
-			patrol = elevated_position(bot, state, patrol)
-		set_destination(bot, state, patrol)
+		patrol_think(bot, state)
 		return
+	end_lurk(state)
+	state.objective_hold = 0.0
+	state.perch_time = 0.0
 	var focus := state.memory
 	var away := Vector3(bot.position.x - focus.x, 0, bot.position.z - focus.z).normalized()
 	if away.is_zero_approx():
@@ -378,8 +581,11 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 		return
 	match state.action:
 		"search":
-			if bot.position.distance_to(focus) < 1.2:
-				destination = focus + away.rotated(Vector3.UP, state.flank * 1.3) * 3.0
+			# Each bot sweeps its own side of the last sighting instead of piling onto it.
+			var ring := Vector3.FORWARD.rotated(Vector3.UP, state.search_angle) * 4.0
+			destination = NavigationServer3D.map_get_closest_point(nav_region.get_navigation_map(), focus + ring)
+			if flat_distance(bot.position, destination) < ARRIVE_DISTANCE:
+				state.search_angle += 1.8 * state.flank
 		"retreat", "cover":
 			var retreat := state.action == "retreat"
 			if previous != state.action or state.cover_refresh <= 0.0 or state.cover_focus.distance_to(focus) > 3.5:
@@ -405,10 +611,16 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 				state.camp_time = 0.0
 				destination = bot.position
 		"engage":
-			if state.role == Role.MARKSMAN and not high_ground.is_empty():
-				destination = elevated_position(bot, state, focus)
+			var perch := elevated_position(bot, state, focus) if state.role == Role.MARKSMAN and not high_ground.is_empty() else Vector3.INF
+			if perch.is_finite():
+				destination = perch
 			elif bot.position.distance_to(focus) <= STANDOFF[state.role] + 3.5:
-				destination = bot.position
+				# Side-step while trading shots so the bot is not a standing target.
+				if state.strafe_left <= 0.0:
+					var side := away.rotated(Vector3.UP, PI * 0.5) * (1.0 if randf() < 0.5 else -1.0)
+					state.strafe_goal = NavigationServer3D.map_get_closest_point(nav_region.get_navigation_map(), bot.position + side * randf_range(1.6, 3.0))
+					state.strafe_left = randf_range(0.9, 1.8)
+				destination = state.strafe_goal
 			else:
 				destination = focus + away * STANDOFF[state.role]
 	set_destination(bot, state, destination)
@@ -428,11 +640,13 @@ func choose_action(bot: CharacterBody3D, state: BotState, visible: bool) -> Stri
 	var wounded := int(bot.get_meta("health")) <= 2
 	var pressure := maxi(0, maxi(state.visible_count, threats.size()) - allies - 1)
 	var camper := clampf(state.camp_time / 4.0, 0.0, 1.0)
+	# Cover is for breaking contact; once the threat stays out of sight, go looking.
+	var lost := not visible and state.unseen_time > UNSEEN_COVER_SECONDS and state.reload_left <= 0.0 and state.reposition_left <= 0.0
 	var scores := {
 		"search": 2.5 if not visible else -1.0,
 		"engage": 3.6 if visible else 0.0,
 		"flank": (3.35 if state.role == Role.FLANKER else 1.2) + camper * 4.0 + minf(allies, 2) * 0.4 + float(state.personality[5]),
-		"cover": (2.7 if visible else 1.1) + float(state.personality[6]) * 1.45 + (0.8 if wounded else 0.0) + (6.0 if state.reload_left > 0.0 else 0.0) + (4.0 if state.reposition_left > 0.0 else 0.0),
+		"cover": -1.0 if lost else (2.7 if visible else 1.1) + float(state.personality[6]) * 1.45 + (0.8 if wounded else 0.0) + (6.0 if state.reload_left > 0.0 else 0.0) + (4.0 if state.reposition_left > 0.0 else 0.0),
 		"retreat": (4.8 if wounded and (state.reposition_left > -2.0 or state.visible_count > 1) else 0.0) + pressure * 2.6,
 	}
 	var best := "search"
@@ -478,7 +692,7 @@ func visible_target(bot: CharacterBody3D, state: BotState) -> CharacterBody3D:
 	return best
 
 func elevated_position(bot: CharacterBody3D, state: BotState, focus: Vector3) -> Vector3:
-	var best := bot.position
+	var best := Vector3.INF
 	var best_score := -INF
 	var nav_map := nav_region.get_navigation_map()
 	var checked := 0

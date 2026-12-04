@@ -115,3 +115,26 @@ func find_peek(bot: CharacterBody3D, point: Vector3, enemy_eye: Vector3, nav_map
 			if not path_to(nav_map, point, peek).is_empty():
 				return peek
 	return Vector3.INF
+
+# A reachable cover or hiding point for an idle bot, clear of teammates, or Vector3.INF.
+func lurk_spot(bot: CharacterBody3D, nav_map: RID, taken: Array[Vector3]) -> Vector3:
+	var near: Array[Vector3] = []
+	for node in nodes:
+		if node["kind"] == "climb":
+			continue
+		if node["kind"] == "hide":
+			var prop: Node3D = node["prop"]
+			if not prop.get("door_hinges") == null and not prop.get("door_hinges").is_empty() and not prop.get("is_open"):
+				continue
+		var point: Vector3 = node["point"]
+		var distance := bot.position.distance_to(point)
+		if distance < 2.0 or distance > 18.0:
+			continue
+		if taken.any(func(other: Vector3) -> bool: return other.distance_to(point) < 5.0):
+			continue
+		near.append(point)
+	near.shuffle()
+	for index in range(mini(LIMIT, near.size())):
+		if not path_to(nav_map, bot.position, near[index]).is_empty():
+			return near[index]
+	return Vector3.INF
