@@ -41,6 +41,9 @@ func recalculate(entities: Array) -> void:
 	for i in COUNT:
 		heights[i] = (float(raw[i]) - 125.0) * 0.01
 	for entity in entities:
+		if entity.get("k") == "road":
+			lock_road(entity)
+			continue
 		var is_floor: bool = entity.get("k") == "slab" and entity.get("t") == "floor" and absf(float(entity.get("y", 0))) < 0.01
 		var is_panel: bool = entity.get("k") == "prop" and entity.get("id") == "build_floor" and absf(float(entity.get("y",0))) < 0.01
 		var is_pond: bool = entity.get("k") == "pond"
@@ -73,6 +76,42 @@ func recalculate(entities: Array) -> void:
 					var i := index(x, z)
 					locked[i] = 1
 					heights[i] = 0.0
+
+# Roads, including optional sidewalks and bend/intersection joins, sit at
+# story-one ground level. Preserve raw sculpt heights for undo/deletion.
+func lock_road(entity: Dictionary) -> void:
+	var points: Array = entity.get("p", [])
+	# A road point can belong to any of the neighboring terrain triangles;
+	# lock every possible supporting grid vertex, not only its centerline.
+	var reach := float(entity.get("w",6.0))*0.5 + (1.6 if entity.get("walk",true) else 0.0) + sqrt(2.0)
+	for j in range(points.size()-1):
+		var a := Vector2(points[j][0],points[j][1])
+		var b := Vector2(points[j+1][0],points[j+1][1])
+		if a.distance_squared_to(b)<0.000001:continue
+		for z in range(maxi(-HALF,floori(minf(a.y,b.y)-reach)),mini(HALF,ceili(maxf(a.y,b.y)+reach))+1):
+			for x in range(maxi(-HALF,floori(minf(a.x,b.x)-reach)),mini(HALF,ceili(maxf(a.x,b.x)+reach))+1):
+				var p := Vector2(x,z)
+				if Geometry2D.get_closest_point_to_segment(p,a,b).distance_squared_to(p)<=reach*reach:
+					var i := index(x,z)
+					locked[i]=1
+					heights[i]=0.0
+
+# Exact height of the rendered triangular terrain, rather than the bilinear
+# height used for prop offsets. Ground decals must share the terrain triangles.
+func surface_at(p: Vector2) -> float:
+	var q := p.clamp(Vector2(-HALF,-HALF),Vector2(HALF,HALF))
+	var x := mini(floori(q.x),HALF-1)
+	var z := mini(floori(q.y),HALF-1)
+	var u:=q.x-x
+	var v:=q.y-z
+	var a:=heights[index(x,z)]
+	var b:=heights[index(x+1,z)]
+	var c:=heights[index(x,z+1)]
+	var d:=heights[index(x+1,z+1)]
+	return a+(b-a)*u+(c-a)*v if u+v<=1.0 else d+(c-d)*(1.0-u)+(b-d)*(1.0-v)
+
+static func ground_patch(entity: Dictionary) -> bool:
+	return entity.get("k") == "prop" and entity.get("id") in ["grass_tile","dirt_tile","rubble_tile"] and not entity.get("on_floor",false)
 
 func height_at(p: Vector2, original := false) -> float:
 	var q := p.clamp(Vector2(-HALF, -HALF), Vector2(HALF, HALF))

@@ -118,6 +118,8 @@ func build(parent: Node3D, layout: Dictionary) -> Array:
 func build_entity(parent: Node3D, entity: Dictionary, all: Array, index: int) -> Array:
 	var before := parent.get_child_count()
 	var terrain = parent.get_meta("terrain", null) if parent.has_meta("terrain") else null
+	if terrain != null and TERRAIN.ground_patch(entity):
+		return [build_ground_patch(parent,entity,terrain)]
 	if terrain != null and entity.get("k") == "prop":
 		entity = entity.duplicate()
 		entity["y"] = float(entity.get("y", 0)) + terrain.prop_offset(entity)
@@ -158,7 +160,7 @@ func build_entity(parent: Node3D, entity: Dictionary, all: Array, index: int) ->
 	var nodes := []
 	for child_index in range(before, parent.get_child_count()):
 		nodes.append(parent.get_child(child_index))
-	if entity.get("k") not in ["prop", "pond"] and not piece_rotation(entity).is_zero_approx() and not nodes.is_empty():
+	if entity.get("k") not in ["prop", "pond", "road"] and not (entity.get("k") == "slab" and entity.get("t") == "fill" and terrain != null) and not piece_rotation(entity).is_zero_approx() and not nodes.is_empty():
 		var origin := Vector2.ZERO
 		var points := points_of(entity)
 		for point in points:
@@ -183,6 +185,64 @@ static func points_of(entity: Dictionary) -> Array[Vector2]:
 	for point in entity.get("p", []):
 		out.append(Vector2(point[0], point[1]))
 	return out
+
+# Clip each terrain triangle to the decal footprint. Every resulting
+# vertex lies on the same plane as the actual ground; even steep slopes
+# cannot create gaps or floating rectangular plates.
+func conform_ground_mesh(polygon: PackedVector2Array, terrain, offset: float, rect: Rect2, repeat_size: float, tiled: bool) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bounds := IMAGE_FILL.bounds(polygon)
+	for z in range(maxi(-TERRAIN.HALF,floori(bounds.position.y)),mini(TERRAIN.HALF,ceili(bounds.end.y))):
+		for x in range(maxi(-TERRAIN.HALF,floori(bounds.position.x)),mini(TERRAIN.HALF,ceili(bounds.end.x))):
+			var a:=Vector2(x,z)
+			var b:=Vector2(x+1,z)
+			var c:=Vector2(x,z+1)
+			var d:=Vector2(x+1,z+1)
+			for tri in [PackedVector2Array([a,b,c]),PackedVector2Array([b,d,c])]:
+				for clipped in Geometry2D.intersect_polygons(tri,polygon):
+					var indices:=Geometry2D.triangulate_polygon(clipped)
+					for i in indices:
+						var p:Vector2=clipped[i]
+						surface.set_uv(p/repeat_size if tiled else IMAGE_FILL.uv(p,rect))
+						surface.add_vertex(Vector3(p.x,terrain.surface_at(p)+offset,p.y))
+	surface.generate_normals()
+	return surface.commit()
+
+func build_ground_patch(parent:Node3D,entity:Dictionary,terrain) -> Node3D:
+	var root:=Node3D.new()
+	root.name="TerrainPatch"
+	var id:=String(entity["id"])
+	var palette:=Color("#627544") if id=="grass_tile" else (Color("#8c6a4e") if id=="dirt_tile" else Color("#666970"))
+	var centre:=Vector2(entity.get("x",0),entity.get("z",0))
+	var scale_factor:=float(entity.get("s",1))
+	var angle:=-deg_to_rad(float(entity.get("r",0)))
+	var polygon:=PackedVector2Array()
+	for corner in [Vector2(-2,-2),Vector2(2,-2),Vector2(2,2),Vector2(-2,2)]:
+		polygon.append(centre+corner.rotated(angle)*scale_factor)
+	var mesh:=MeshInstance3D.new()
+	mesh.mesh=conform_ground_mesh(polygon,terrain,.025,IMAGE_FILL.bounds(polygon),1.0,false)
+	var mat:=StandardMaterial3D.new()
+	mat.albedo_color=palette
+	mat.roughness=1.0
+	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+	mesh.material_override=mat
+	mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mesh)
+	for i in 17:
+		var p:=centre+Vector2(fposmod(i*1.763,3.7)-1.85,fposmod(i*.947,3.7)-1.85).rotated(angle)*scale_factor
+		var detail:=MeshInstance3D.new()
+		var box:=BoxMesh.new()
+		box.size=Vector3(.14+i%4*.045,.08 if id=="rubble_tile" else .016,.12+i%3*.05)*scale_factor
+		detail.mesh=box
+		detail.position=Vector3(p.x,terrain.surface_at(p)+.026+box.size.y*.5,p.y)
+		detail.rotation.y=-angle
+		var paint:=StandardMaterial3D.new()
+		paint.albedo_color=palette.lightened(i%3*.075)
+		detail.material_override=paint
+		root.add_child(detail)
+	parent.add_child(root)
+	return root
 
 func build_slab(parent: Node3D, entity: Dictionary) -> void:
 	var points := PackedVector2Array(points_of(entity))
@@ -237,7 +297,11 @@ func build_slab(parent: Node3D, entity: Dictionary) -> void:
 		material.albedo_texture = image
 		material.texture_repeat = has_preset
 	var mesh := MeshInstance3D.new()
-	mesh.mesh = surface.commit()
+	if decal and parent.has_meta("terrain"):
+		mesh.mesh = conform_ground_mesh(points,parent.get_meta("terrain"),.025,rect,repeat_size,has_preset)
+	else:
+		mesh.mesh = surface.commit()
+	if decal: mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mesh.material_override = material if decal or image != null else PARTS.building_material(material.albedo_color)
 	body.add_child(mesh)
 	if not decal:
@@ -419,18 +483,9 @@ func build_road(parent: Node3D, entity: Dictionary, all: Array, index: int) -> v
 	root.add_child(road_mesh(paint, Color("#e8e6df"), parent))
 	mark_run(root, points, width * 0.5 + (SIDEWALK if entity.get("walk", true) else 0.0) + 0.4)
 
-func road_mesh(tool: SurfaceTool, color: Color, parent: Node3D) -> MeshInstance3D:
+func road_mesh(tool: SurfaceTool, color: Color, _parent: Node3D) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	var mesh := tool.commit()
-	if parent.has_meta("terrain") and mesh != null and mesh.get_surface_count() > 0:
-		var terrain = parent.get_meta("terrain")
-		var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		var surface := SurfaceTool.new()
-		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in range(0, vertices.size(), 3):
-			drape_triangle(surface, vertices[i], vertices[i+1], vertices[i+2], terrain)
-		surface.generate_normals()
-		mesh = surface.commit()
 	instance.mesh = mesh
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color

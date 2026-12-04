@@ -739,6 +739,7 @@ func set_tool(name: String) -> void:
 
 func clear_ghost() -> void:
 	for child in ghost_root.get_children():
+		ghost_root.remove_child(child)
 		child.queue_free()
 
 func rebuild_ghost() -> void:
@@ -978,6 +979,19 @@ func update_ghost() -> void:
 	if not ghost.visible:
 		return
 	var at := snap_value(cursor)
+	if terrain_enabled and MAP_LAYOUT.TERRAIN.ground_patch({"k":"prop","id":place_id}) and build_level == 0.0:
+		var key := str(place_id,at,place_rot)
+		if ghost.get_meta("patch_key","") != key:
+			clear_ghost()
+			ghost = layout_builder.build_ground_patch(ghost_root,{"k":"prop","id":place_id,"x":at.x,"z":at.y,"s":1.0,"r":place_rot},terrain)
+			ghost.set_meta("patch_key",key)
+			for child in ghost.find_children("*","GeometryInstance3D",true,false):
+				child.transparency=0.45
+		return
+	if ghost.has_meta("patch_key"):
+		rebuild_ghost()
+		if ghost_root.get_child_count()==0:return
+		ghost=ghost_root.get_child(0) as Node3D
 	var height := placement_height(at, bodies_of([ghost]))
 	ghost.position = Vector3(at.x, height, at.y)
 	ghost.rotation.y = deg_to_rad(place_rot)
@@ -1123,7 +1137,9 @@ func sculpt_here() -> void:
 	terrain.sculpt(cursor, terrain_radius, amount, tool, map_half)
 	refresh_terrain_mesh(false)
 	for i in entities.size():
-		if entities[i].get("k") == "prop" and not String(entities[i].get("id","")).begins_with("build_") and not MAP_LAYOUT.PONDS.PLANTS.has(entities[i].get("id")):
+		if entities[i].get("k") == "slab" and entities[i].get("t") == "fill":
+			refresh_ground_visual(i)
+		elif entities[i].get("k") == "prop" and not String(entities[i].get("id","")).begins_with("build_") and not MAP_LAYOUT.PONDS.PLANTS.has(entities[i].get("id")):
 			apply_prop(i)
 
 func finish_terrain_stroke() -> void:
@@ -1150,8 +1166,16 @@ func rebuild_all() -> void:
 		update_floor_visibility(index)
 	selection_changed()
 
+func refresh_ground_visual(index:int) -> void:
+	for node in built[index]:
+		if is_instance_valid(node):
+			layout_root.remove_child(node)
+			node.queue_free()
+	built[index]=layout_builder.build_entity(layout_root,entities[index],entities,index)
+	update_floor_visibility(index)
+
 func rebuild_entity(index: int) -> void:
-	if terrain_enabled and (entities[index].get("k") in ["slab", "pond"] or entities[index].get("id") == "build_floor"):
+	if terrain_enabled and (entities[index].get("k") in ["slab", "pond", "road"] or entities[index].get("id") == "build_floor"):
 		rebuild_all()
 		return
 	for node in built[index]:
@@ -1205,7 +1229,7 @@ func redo() -> void:
 
 func add_entity(entity: Dictionary) -> int:
 	entities.append(entity)
-	if terrain_enabled and (entity.get("k") in ["slab", "pond"] or entity.get("id") == "build_floor"):
+	if terrain_enabled and (entity.get("k") in ["slab", "pond", "road"] or entity.get("id") == "build_floor"):
 		rebuild_all()
 		return entities.size()-1
 	built.append(layout_builder.build_entity(layout_root, entity, entities, entities.size() - 1))
@@ -1547,6 +1571,9 @@ func property_changed(key: String, value) -> void:
 
 func apply_prop(index: int) -> void:
 	var entity: Dictionary = entities[index]
+	if terrain_enabled and MAP_LAYOUT.TERRAIN.ground_patch(entity):
+		refresh_ground_visual(index)
+		return
 	if MAP_LAYOUT.PONDS.PLANTS.has(entity.get("id")) or (terrain_enabled and (entity.get("id") == "build_floor" or entity.get("id") in PARTS.WALL_IDS)):
 		rebuild_entity(index)
 		return
@@ -2126,7 +2153,7 @@ func finish_draft(commit: bool, closed := false) -> void:
 		else:
 			entity = {"k": "road", "t": road_type, "w": road_width, "p": points, "walk": road_walk}
 		var index := add_entity(entity)
-		if tool == "road":
+		if tool == "road" and not terrain_enabled:
 			for other in range(entities.size() - 1): # roads that now meet this one need new crosswalks
 				if entities[other].get("k", "") == "road":
 					rebuild_entity(other)
@@ -2145,7 +2172,7 @@ func drop_intersection() -> void:
 	var second := add_entity({"k": "road", "t": road_type, "w": road_width, "walk": road_walk,
 		"p": [[centre.x, centre.y - reach], [centre.x, centre.y + reach]]})
 	for index in range(entities.size()):
-		if entities[index].get("k", "") == "road":
+		if not terrain_enabled and entities[index].get("k", "") == "road":
 			rebuild_entity(index)
 	selection = [first, second]
 	selection_changed()
