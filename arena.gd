@@ -265,7 +265,8 @@ func _ready() -> void:
 
 	var scenery := ARENA_SCENERY.new()
 	add_child(scenery)
-	scenery.build(self, arena_edge, map_id, active_outline)
+	if not has_meta("terrain"):
+		scenery.build(self, arena_edge, map_id, active_outline)
 	arena_splats = Node3D.new()
 	add_child(arena_splats)
 	paintball_mesh = SphereMesh.new()
@@ -346,7 +347,13 @@ func build_map_geometry() -> void:
 	elif map_id == URBAN_MAP:
 		active_outline = urban_footprint()
 	var width := arena_edge * 2.0
-	box(Vector3(0, -0.25, 0), Vector3(width, 0.5, width), Color("#30363a") if not active_outline.is_empty() else Color("#485842"))
+	if map_id > URBAN_MAP and custom_layout.has("terrain"):
+		var terrain := MAP_LAYOUT.TERRAIN.new(String(custom_layout["terrain"]))
+		terrain.recalculate(custom_layout.get("objects", []))
+		set_meta("terrain", terrain)
+		terrain.build(self, int(arena_edge), Color("#485842"))
+	else:
+		box(Vector3(0, -0.25, 0), Vector3(width, 0.5, width), Color("#30363a") if not active_outline.is_empty() else Color("#485842"))
 	for side in [-1, 1]:
 		if active_outline.is_empty():
 			box(Vector3(side * arena_edge, 1.5, 0), Vector3(0.5, 3, width), Color("#323e43"))
@@ -371,7 +378,8 @@ func build_map_geometry() -> void:
 			var border := URBAN_BORDER.new()
 			add_child(border)
 			border.generate_border(self, active_outline)
-			border.draw_footprint(active_outline)
+			if not has_meta("terrain"):
+				border.draw_footprint(active_outline)
 		set_meta("daylight", time_of_day)
 		for entity in custom_layout.get("objects", []):
 			if entity.get("k") == "pond":
@@ -486,8 +494,10 @@ func clear_spawn_points(deterministic := false) -> Array[Vector3]:
 	for x in range(-limit, limit + 1, 4):
 		for z in range(-limit, limit + 1, 4):
 			var sample := Vector3(x, 0, z) if deterministic else Vector3(x + randf_range(-1.3, 1.3), 0.0, z + randf_range(-1.3, 1.3))
+			if has_meta("terrain"):
+				sample.y = get_meta("terrain").height_at(Vector2(sample.x,sample.z))
 			var floor_point := NavigationServer3D.map_get_closest_point(nav_map, sample)
-			if floor_point.distance_to(sample) > 1.4 or absf(floor_point.y) > 0.65:
+			if floor_point.distance_to(sample) > 1.4 or absf(floor_point.y - sample.y) > 0.65:
 				continue
 			if not outline.is_empty() and not Geometry2D.is_point_in_polygon(Vector2(floor_point.x, floor_point.z), outline):
 				continue

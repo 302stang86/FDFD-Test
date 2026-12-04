@@ -83,7 +83,7 @@ func build_points() -> void:
 				best = distance
 				chosen = index
 		var position: Vector3 = candidates.pop_at(chosen)
-		var ray := PhysicsRayQueryParameters3D.create(position + Vector3.UP * 240.0, position - Vector3.UP, 1, body_ids)
+		var ray := PhysicsRayQueryParameters3D.create(position + Vector3.UP * 240.0, position - Vector3.UP * 3.0, 1, body_ids)
 		var ground := space.intersect_ray(ray)
 		var surface: Vector3 = ground.get("position", position)
 		position.y = maxf(15.0, surface.y + 9.0)

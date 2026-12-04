@@ -49,6 +49,7 @@ func generate_border(collision_host: Node3D, outline := PackedVector2Array()) ->
 			build_segment(world_point(LOOP[index]), world_point(LOOP[(index + 1) % LOOP.size()]), index, colliders)
 		return
 
+	var terrain = collision_host.get_meta("terrain") if collision_host.has_meta("terrain") else null
 	var index := 0
 	var styles := [Barrier.BUILDING, Barrier.CHAIN_LINK, Barrier.WOOD_FENCE, Barrier.RUBBLE, Barrier.DESTROYED_CAR]
 	for edge in outline.size():
@@ -58,7 +59,17 @@ func generate_border(collision_host: Node3D, outline := PackedVector2Array()) ->
 		for piece in pieces:
 			var start := a.lerp(b, float(piece) / pieces)
 			var end := a.lerp(b, float(piece + 1) / pieces)
-			build_segment(Vector3(start.x, 0, start.y), Vector3(end.x, 0, end.y), index, colliders, styles[index % styles.size()])
+			var y: float = terrain.height_at((start+end)*0.5) if terrain != null else 0.0
+			build_segment(Vector3(start.x, y, start.y), Vector3(end.x, y, end.y), index, colliders, styles[index % styles.size()])
+			if terrain != null:
+				var shape := BoxShape3D.new()
+				shape.size = Vector3(0.35,2.6,start.distance_to(end)+0.35)
+				var base := CollisionShape3D.new()
+				base.shape = shape
+				var middle := (start+end)*0.5
+				base.position = Vector3(middle.x,-0.05,middle.y)
+				base.rotation.y = atan2(end.x-start.x,end.y-start.y)
+				colliders.add_child(base)
 			index += 1
 
 func draw_footprint(outline := PackedVector2Array()) -> void:

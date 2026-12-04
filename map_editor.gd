@@ -56,6 +56,15 @@ var world_environment: Environment
 var overhead_environment: Environment
 var sun: DirectionalLight3D
 var editor_floor: BoxMesh
+var flat_floor_node: MeshInstance3D
+var sculpt_mesh: MeshInstance3D
+var terrain = MAP_LAYOUT.TERRAIN.new()
+var terrain_enabled := false
+var terrain_stroke := false
+var terrain_tick := 0.0
+var terrain_radius := 4.0
+var terrain_strength := 0.35
+var terrain_controls: VBoxContainer
 var editor_grid: ImmediateMesh
 var editor_spawns: Node3D
 var size_picker: OptionButton
@@ -158,6 +167,7 @@ func build_world() -> void:
 	add_child(sun)
 	apply_conditions()
 	var floor_mesh := MeshInstance3D.new()
+	flat_floor_node = floor_mesh
 	editor_floor = BoxMesh.new()
 	floor_mesh.mesh = editor_floor
 	floor_mesh.position.y = -0.25
@@ -225,15 +235,24 @@ func rebuild_perimeter() -> void:
 	map_half = MAP_LAYOUT.SIZES[size_index] * 0.5
 	editor_floor.size = Vector3(map_half * 2.0, 0.5, map_half * 2.0)
 	editor_grid.clear_surfaces()
+	if terrain_enabled:
+		terrain.recalculate(entities)
 	editor_grid.surface_begin(Mesh.PRIMITIVE_LINES)
 	var extent := floori(map_half / 2.0)
 	for step in range(-extent, extent + 1):
 		var value := step * 2.0
 		editor_grid.surface_set_color(Color(1, 1, 1, 0.28 if step % 5 == 0 else 0.1))
-		editor_grid.surface_add_vertex(Vector3(value, 0.03, -map_half))
-		editor_grid.surface_add_vertex(Vector3(value, 0.03, map_half))
-		editor_grid.surface_add_vertex(Vector3(-map_half, 0.03, value))
-		editor_grid.surface_add_vertex(Vector3(map_half, 0.03, value))
+		if terrain_enabled:
+			for axis in range(-int(map_half),int(map_half)):
+				for v in [axis,axis+1]:
+					editor_grid.surface_add_vertex(Vector3(value,terrain.height_at(Vector2(value,v))+0.03,v))
+				for v in [axis,axis+1]:
+					editor_grid.surface_add_vertex(Vector3(v,terrain.height_at(Vector2(v,value))+0.03,value))
+		else:
+			editor_grid.surface_add_vertex(Vector3(value, 0.03, -map_half))
+			editor_grid.surface_add_vertex(Vector3(value, 0.03, map_half))
+			editor_grid.surface_add_vertex(Vector3(-map_half, 0.03, value))
+			editor_grid.surface_add_vertex(Vector3(map_half, 0.03, value))
 	editor_grid.surface_end()
 	editor_spawns.scale = Vector3(map_half / 48.0, 1.0, map_half / 48.0)
 	editor_spawns.visible = border_points.is_empty()
@@ -252,6 +271,8 @@ func rebuild_perimeter() -> void:
 		border_preview = null
 	if not border_points.is_empty():
 		border_preview = Node3D.new()
+		if terrain_enabled:
+			border_preview.set_meta("terrain",terrain)
 		add_child(border_preview)
 		var border := URBAN_BORDER.new()
 		border_preview.add_child(border)
@@ -271,6 +292,8 @@ func change_map_size(index: int) -> void:
 	size_index = index
 	zoom = MAP_LAYOUT.SIZES[index] * 1.04
 	rebuild_perimeter()
+	if terrain_enabled:
+		rebuild_all()
 
 func clear_border() -> void:
 	if border_points.is_empty():
@@ -415,6 +438,37 @@ func build_ui() -> void:
 	conditions_row.add_child(weather_picker)
 	apply_conditions()
 	add_button(tools, "Clear border", clear_border)
+	if dev_images:
+		add_button(tools, "Terrain", func(): set_tool("terrain_raise"))
+		terrain_controls = VBoxContainer.new()
+		left_box.add_child(terrain_controls)
+		var terrain_buttons := GridContainer.new()
+		terrain_buttons.columns = 2
+		terrain_controls.add_child(terrain_buttons)
+		for entry in [["terrain_raise","Raise"],["terrain_lower","Lower"],["terrain_smooth","Smooth"],["terrain_flatten","Flatten"]]:
+			add_button(terrain_buttons, entry[1], set_tool.bind(entry[0]))
+		var radius_label := Label.new()
+		radius_label.text = "Brush diameter (ft)"
+		terrain_controls.add_child(radius_label)
+		var radius := HSlider.new()
+		radius.min_value = 4
+		radius.max_value = 40
+		radius.step = 2
+		radius.value = terrain_radius * 2.0 / 0.3048
+		radius.value_changed.connect(func(value: float): terrain_radius = value * 0.3048 * 0.5)
+		terrain_controls.add_child(radius)
+		var strength_label := Label.new()
+		strength_label.text = "Brush strength"
+		terrain_controls.add_child(strength_label)
+		var strength := HSlider.new()
+		strength.min_value = 0.05
+		strength.max_value = 1.0
+		strength.step = 0.05
+		strength.value = terrain_strength
+		strength.value_changed.connect(func(value: float): terrain_strength = value)
+		terrain_controls.add_child(strength)
+		add_button(terrain_controls, "Reset terrain", func(): ask("Reset all sculpted elevations?", reset_terrain))
+		terrain_controls.hide()
 	wall_pick = OptionButton.new()
 	for key in MAP_LAYOUT.WALLS:
 		wall_pick.add_item(MAP_LAYOUT.WALLS[key]["label"])
@@ -650,6 +704,12 @@ func fill_palette(index: int) -> void:
 # --- tools -----------------------------------------------------------------------------------
 
 func set_tool(name: String) -> void:
+	finish_terrain_stroke()
+	if name.begins_with("terrain_") and (not dev_images or build_level != 0.0):
+		set_status("Terrain sculpting is DEV-only and available on Story 1.")
+		return
+	if terrain_controls != null:
+		terrain_controls.visible = name.begins_with("terrain_")
 	finish_draft(false)
 	border_corner = -1
 	tool = name
@@ -666,6 +726,7 @@ func set_tool(name: String) -> void:
 	else:
 		rebuild_ghost()
 	match name:
+		"terrain_raise", "terrain_lower", "terrain_smooth", "terrain_flatten": set_status("Hold left mouse to sculpt. Maximum ±4.1 ft (half a story). Floors are protected.")
 		"select": set_status("Click to select, drag to move. Alt+click a wall/road segment adds a point; Ctrl+click a point removes it.")
 		"border": set_status("Click corners, then click the first corner or press Enter to close. Drag existing corners to reshape the border.")
 		"wall": set_status("Click to add wall points (they snap to other walls so corners connect). Enter / right-click to finish. Click the first point to close a loop.")
@@ -744,6 +805,14 @@ func _process(delta: float) -> void:
 		camera.position.y += lift_only * 14.0 * fast * delta
 	apply_camera()
 	update_cursor()
+	if terrain_stroke:
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			finish_terrain_stroke()
+		elif cursor_valid:
+			terrain_tick += delta
+			if terrain_tick >= 0.12:
+				terrain_tick = 0.0
+				sculpt_here()
 	update_ghost()
 	draw_overlay()
 	update_mini()
@@ -758,6 +827,11 @@ func update_cursor() -> void:
 	var over_ui := get_viewport().gui_get_hovered_control() != null
 	var level := build_level if tool == "wall" or tool in ["draw_floor", "draw_roof"] else 0.0
 	var hit = ground_point(mouse, level)
+	if terrain_enabled and not top_down and tool.begins_with("terrain_"):
+		var ray := PhysicsRayQueryParameters3D.create(camera.project_ray_origin(mouse), camera.project_ray_origin(mouse)+camera.project_ray_normal(mouse)*500.0, 1)
+		var contact := get_world_3d().direct_space_state.intersect_ray(ray)
+		if not contact.is_empty():
+			hit = contact["position"]
 	cursor_valid = hit != null and not over_ui and not looking
 	if hit != null:
 		cursor = Vector2(hit.x, hit.z)
@@ -765,6 +839,9 @@ func update_cursor() -> void:
 # --- snapping and stacking -------------------------------------------------------------------
 
 func select_floor(index: int) -> void:
+	finish_terrain_stroke()
+	if index != 0 and tool.begins_with("terrain_"):
+		set_tool("select")
 	end_drag()
 	draft.clear()
 	build_level = index * PARTS.STORY_HEIGHT
@@ -817,7 +894,7 @@ func snap_vertex(point: Vector2, skip_entity := -1, skip_vertex := -1) -> Vector
 
 func surface_height(at: Vector2, exclude: Array) -> float:
 	var space := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(Vector3(at.x, 40.0, at.y), Vector3(at.x, -1.0, at.y), 1)
+	var query := PhysicsRayQueryParameters3D.create(Vector3(at.x, 40.0, at.y), Vector3(at.x, -3.0, at.y), 1)
 	var ignored: Array[RID] = []
 	ignored.assign(exclude)
 	for index in built.size():
@@ -826,8 +903,8 @@ func surface_height(at: Vector2, exclude: Array) -> float:
 	query.exclude = ignored
 	var hit := space.intersect_ray(query)
 	if hit.is_empty():
-		return 0.0
-	return maxf(0.0, snappedf(hit["position"].y, 0.05))
+		return terrain.height_at(at) if terrain_enabled else 0.0
+	return snappedf(hit["position"].y, 0.05)
 
 func bodies_of(nodes: Array) -> Array:
 	var found := []
@@ -856,7 +933,7 @@ func placement_height(at: Vector2, excluded: Array) -> float:
 		return 0.0
 	if place_id.begins_with("build_"):
 		return minf(build_level, building_max_height({"id": place_id}))
-	return surface_height(at, excluded) if stack_on else 0.0
+	return surface_height(at, excluded) if stack_on else (terrain.height_at(at) if terrain_enabled else 0.0)
 
 func outline_snap(point: Vector2) -> Vector2:
 	if tool in ["draw_pond", "draw_fill"]:
@@ -1001,6 +1078,12 @@ func draw_overlay() -> void:
 		line_between(Vector3(spot.x - size, 0.2, spot.y), Vector3(spot.x + size, 0.2, spot.y), Color("#7dff6a"))
 		line_between(Vector3(spot.x, 0.2, spot.y - size), Vector3(spot.x, 0.2, spot.y + size), Color("#7dff6a"))
 		any = true
+	if tool.begins_with("terrain_") and cursor_valid:
+		for i in 40:
+			var a := cursor + Vector2.from_angle(TAU*i/40.0)*terrain_radius
+			var b := cursor + Vector2.from_angle(TAU*(i+1)/40.0)*terrain_radius
+			line_between(Vector3(a.x,terrain.height_at(a)+0.08,a.y),Vector3(b.x,terrain.height_at(b)+0.08,b.y),Color("#7dff6a"))
+		any = true
 	if not any:
 		line_between(Vector3.ZERO, Vector3.ZERO, Color(0, 0, 0, 0))
 	overlay.surface_end()
@@ -1011,9 +1094,54 @@ func current_layout() -> Dictionary:
 	var outline := []
 	for point in border_points:
 		outline.append([point.x, point.y])
-	return {"version": 2, "objects": entities.duplicate(true), "size": size_index, "border": outline, "time_of_day": time_of_day, "weather": weather}
+	var result := {"version": 2, "objects": entities.duplicate(true), "size": size_index, "border": outline, "time_of_day": time_of_day, "weather": weather}
+	if terrain_enabled:
+		result["terrain"] = terrain.encode()
+	return result
+
+func refresh_terrain_mesh(collision := true) -> void:
+	if is_instance_valid(sculpt_mesh):
+		remove_child(sculpt_mesh)
+		sculpt_mesh.queue_free()
+		sculpt_mesh = null
+	flat_floor_node.visible = not terrain_enabled
+	if is_instance_valid(editor_spawns):
+		for marker in editor_spawns.get_children():
+			var at: Vector3 = marker.position
+			marker.position.y = 0.05 + (terrain.height_at(Vector2(at.x,at.z)*map_half/48.0) if terrain_enabled else 0.0)
+	if terrain_enabled:
+		terrain.recalculate(entities)
+		sculpt_mesh = terrain.build(self, int(map_half), Color("#485842"), collision)
+		layout_root.set_meta("terrain", terrain)
+	else:
+		layout_root.remove_meta("terrain")
+
+func sculpt_here() -> void:
+	var amount := terrain_strength * 0.18
+	if tool == "terrain_lower":
+		amount = -amount
+	terrain.sculpt(cursor, terrain_radius, amount, tool, map_half)
+	refresh_terrain_mesh(false)
+	for i in entities.size():
+		if entities[i].get("k") == "prop" and not String(entities[i].get("id","")).begins_with("build_") and not MAP_LAYOUT.PONDS.PLANTS.has(entities[i].get("id")):
+			apply_prop(i)
+
+func finish_terrain_stroke() -> void:
+	if not terrain_stroke:
+		return
+	terrain_stroke = false
+	rebuild_all()
+	rebuild_perimeter()
+
+func reset_terrain() -> void:
+	checkpoint()
+	terrain = MAP_LAYOUT.TERRAIN.new()
+	terrain_enabled = false
+	rebuild_all()
+	rebuild_perimeter()
 
 func rebuild_all() -> void:
+	refresh_terrain_mesh()
 	for child in layout_root.get_children():
 		layout_root.remove_child(child)
 		child.queue_free()
@@ -1023,6 +1151,9 @@ func rebuild_all() -> void:
 	selection_changed()
 
 func rebuild_entity(index: int) -> void:
+	if terrain_enabled and (entities[index].get("k") in ["slab", "pond"] or entities[index].get("id") == "build_floor"):
+		rebuild_all()
+		return
 	for node in built[index]:
 		if is_instance_valid(node):
 			layout_root.remove_child(node)
@@ -1049,6 +1180,8 @@ func restore(snapshot: String) -> void:
 	if not parsed is Dictionary:
 		return
 	entities = parsed["objects"]
+	terrain_enabled = parsed.has("terrain")
+	terrain = MAP_LAYOUT.TERRAIN.new(String(parsed.get("terrain", "")))
 	size_index = MAP_LAYOUT.size_index(parsed)
 	border_points = MAP_LAYOUT.border_of(parsed)
 	load_conditions(parsed)
@@ -1072,6 +1205,9 @@ func redo() -> void:
 
 func add_entity(entity: Dictionary) -> int:
 	entities.append(entity)
+	if terrain_enabled and (entity.get("k") in ["slab", "pond"] or entity.get("id") == "build_floor"):
+		rebuild_all()
+		return entities.size()-1
 	built.append(layout_builder.build_entity(layout_root, entity, entities, entities.size() - 1))
 	update_floor_visibility(entities.size() - 1)
 	if entity.get("k") == "pond":
@@ -1081,6 +1217,8 @@ func add_entity(entity: Dictionary) -> int:
 func new_map() -> void:
 	checkpoint()
 	entities.clear()
+	terrain_enabled = false
+	terrain = MAP_LAYOUT.TERRAIN.new()
 	border_points.clear()
 	draft.clear()
 	size_index = 1
@@ -1099,6 +1237,8 @@ func load_conditions(layout: Dictionary) -> void:
 
 func load_layout(layout: Dictionary, title: String) -> void:
 	entities = MAP_LAYOUT.from_legacy(layout)["objects"]
+	terrain_enabled = layout.has("terrain")
+	terrain = MAP_LAYOUT.TERRAIN.new(String(layout.get("terrain", "")))
 	size_index = MAP_LAYOUT.size_index(layout)
 	border_points = MAP_LAYOUT.border_of(layout)
 	load_conditions(layout)
@@ -1133,6 +1273,7 @@ func open_from_menu(id: int) -> void:
 		load_layout(saved_maps[title], title)
 
 func finish_pending_border() -> bool:
+	finish_terrain_stroke()
 	if (tool == "border" or OUTLINE_LABELS.has(tool)) and not draft.is_empty():
 		finish_draft(true)
 	return tool != "border" or draft.is_empty()
@@ -1406,15 +1547,15 @@ func property_changed(key: String, value) -> void:
 
 func apply_prop(index: int) -> void:
 	var entity: Dictionary = entities[index]
-	if MAP_LAYOUT.PONDS.PLANTS.has(entity.get("id")):
+	if MAP_LAYOUT.PONDS.PLANTS.has(entity.get("id")) or (terrain_enabled and (entity.get("id") == "build_floor" or entity.get("id") in PARTS.WALL_IDS)):
 		rebuild_entity(index)
 		return
 	var nodes: Array = built[index]
 	if nodes.is_empty() or not is_instance_valid(nodes[0]):
 		return
 	var root := nodes[0] as Node3D
-	root.position = Vector3(entity["x"], entity["y"], entity["z"])
-	root.rotation = MAP_LAYOUT.piece_rotation(entity)
+	root.position = Vector3(entity["x"], float(entity["y"]) + (terrain.prop_offset(entity) if terrain_enabled else 0.0), entity["z"])
+	root.rotation = terrain.prop_rotation(entity,MAP_LAYOUT.piece_rotation(entity)) if terrain_enabled else MAP_LAYOUT.piece_rotation(entity)
 	update_floor_visibility(index)
 	var scl := float(entity["s"])
 	var old_scale := root.scale.x
@@ -1671,6 +1812,7 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if not event.pressed:
+		finish_terrain_stroke()
 		if border_corner >= 0:
 			finish_border_drag()
 		end_drag()
@@ -1678,6 +1820,14 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 	get_viewport().gui_release_focus()
 	var mouse := event.position
 	match tool:
+		"terrain_raise", "terrain_lower", "terrain_smooth", "terrain_flatten":
+			if cursor_valid and build_level == 0.0 and dev_images:
+				checkpoint()
+				terrain_enabled = true
+				terrain.recalculate(entities)
+				terrain_stroke = true
+				terrain_tick = 0.0
+				sculpt_here()
 		"select": begin_select(mouse, event)
 		"place": place_here()
 		"wall", "road", "draw_floor", "draw_roof", "draw_pond", "draw_fill": add_draft_point(mouse)
@@ -1855,7 +2005,7 @@ func update_drag(mouse: Vector2) -> void:
 			entity["x"] = float(original["x"]) + offset.x
 			entity["z"] = float(original["z"]) + offset.y
 			if stack_on and originals.size() == 1 and not String(entity["id"]).begins_with("build_") and not MAP_LAYOUT.PONDS.PLANTS.has(entity["id"]):
-				entity["y"] = surface_height(Vector2(entity["x"], entity["z"]), bodies_of(built[index]))
+				entity["y"] = surface_height(Vector2(entity["x"], entity["z"]), bodies_of(built[index])) - (terrain.prop_offset(entity) if terrain_enabled else 0.0)
 			apply_prop(index)
 		else:
 			for point_index in range(entity["p"].size()):
@@ -1882,6 +2032,10 @@ func place_here() -> void:
 	var at := snap_value(cursor)
 	var height := placement_height(at, bodies_of(ghost_root.get_children()))
 	var fresh := {"k": "prop", "id": place_id, "x": at.x, "y": height, "z": at.y, "r": place_rot, "s": 1.0}
+	if terrain_enabled:
+		if height >= PARTS.STORY_HEIGHT - 0.1 or build_level > 0:
+			fresh["on_floor"] = true
+		fresh["y"] = height - terrain.prop_offset(fresh)
 	if STREET_PROPS.FLAG_PROPS.is_flag(place_id):
 		fresh["length"] = STREET_PROPS.FLAG_PROPS.DEFAULT_RADIUS
 	var index := add_entity(fresh)

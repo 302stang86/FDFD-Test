@@ -7,6 +7,7 @@ extends RefCounted
 #   road:  {"k":"road", "w":6.0, "p":[[x,z], ...], "walk":true, "t":"asphalt"}
 # Older saves (a dictionary of "x,z" cells) are converted by from_legacy().
 
+const TERRAIN := preload("res://map_terrain.gd")
 const STREET_PROPS := preload("res://street_props.gd")
 
 const TEXTURE_PRESETS := preload("res://map_texture_presets.gd")
@@ -100,6 +101,10 @@ static func from_legacy(layout: Dictionary) -> Dictionary:
 # Builds every entity under `parent`. Returns one Array of nodes per entity (same order).
 func build(parent: Node3D, layout: Dictionary) -> Array:
 	var objects: Array = layout.get("objects", [])
+	if layout.has("terrain") and not parent.has_meta("terrain"):
+		var terrain := TERRAIN.new(String(layout["terrain"]))
+		terrain.recalculate(objects)
+		parent.set_meta("terrain", terrain)
 	var built := []
 	for index in range(objects.size()):
 		built.append(build_entity(parent, objects[index], objects, index))
@@ -108,6 +113,10 @@ func build(parent: Node3D, layout: Dictionary) -> Array:
 # Builds one entity; returns the nodes it added directly to `parent`.
 func build_entity(parent: Node3D, entity: Dictionary, all: Array, index: int) -> Array:
 	var before := parent.get_child_count()
+	var terrain = parent.get_meta("terrain", null) if parent.has_meta("terrain") else null
+	if terrain != null and entity.get("k") == "prop":
+		entity = entity.duplicate()
+		entity["y"] = float(entity.get("y", 0)) + terrain.prop_offset(entity)
 	match String(entity.get("k", "prop")):
 		"prop":
 			var props := STREET_PROPS.new()
@@ -122,12 +131,20 @@ func build_entity(parent: Node3D, entity: Dictionary, all: Array, index: int) ->
 			var prop := props.place(parent, id, Vector2(entity.get("x", 0.0), entity.get("z", 0.0)),
 				deg_to_rad(float(entity.get("r", 0.0))), float(entity.get("y", 0.0)), float(entity.get("s", 1.0)), false, float(entity.get("length", 4.0)))
 			if prop != null:
-				prop.rotation = piece_rotation(entity)
+				prop.rotation = terrain.prop_rotation(entity,piece_rotation(entity)) if terrain != null else piece_rotation(entity)
+				if terrain != null and String(entity.get("id")) in PARTS.WALL_IDS and absf(float(entity.get("y",0))) < 0.01:
+					var centre := Vector2(entity["x"],entity["z"])
+					var half := Vector2(float(entity.get("length",4.0))*float(entity.get("s",1))*0.5,0).rotated(-deg_to_rad(float(entity.get("r",0))))
+					var a := centre-half
+					var b := centre+half
+					build_foundations(parent,{"p":[[a.x,a.y],[b.x,b.y]],"t":entity["id"]},terrain)
 				if prop is STREET_PROPS.LIGHTS:
 					prop.mode = int(entity.get("light_mode", 0))
 					prop.set_daylight(int(parent.get_meta("daylight", 0)))
 		"wall":
 			build_wall(parent, entity)
+			if terrain != null and absf(float(entity.get("y", 0))) < 0.01:
+				build_foundations(parent, entity, terrain)
 		"road":
 			build_road(parent, entity, all, index)
 		"slab":
@@ -250,6 +267,28 @@ func solid(parent: Node3D, at: Vector3, yaw: float, size: Vector3, color: Color,
 	parent.add_child(body)
 	return body
 
+func build_foundations(parent: Node3D, entity: Dictionary, terrain) -> void:
+	var points := points_of(entity)
+	if entity.get("closed", false) and points.size() > 2:
+		points.append(points[0])
+	var style: Dictionary = WALLS.get(entity.get("t"), WALLS["brick_low"])
+	for i in range(points.size()-1):
+		var a := points[i]
+		var b := points[i+1]
+		var length := a.distance_to(b)
+		if length < 0.05:
+			continue
+		var count := maxi(1, ceili(length))
+		for j in count:
+			var start := a.lerp(b, float(j)/count)
+			var end := a.lerp(b, float(j+1)/count)
+			var middle := (start+end)*0.5
+			var low: float = minf(terrain.height_at(start, true), minf(terrain.height_at(end, true), terrain.height_at(middle, true)))
+			if low >= -0.015:
+				continue
+			var depth := -low + 0.12
+			solid(parent, Vector3(middle.x,-depth*0.5,middle.y), atan2(b.x-a.x,b.y-a.y), Vector3(float(style["t"])+0.04,depth,start.distance_to(end)+0.025), Color("#73716b"))
+
 func build_wall(parent: Node3D, entity: Dictionary) -> void:
 	var style: Dictionary = WALLS.get(String(entity.get("t", "brick_low")), WALLS["brick_low"])
 	var points := points_of(entity)
@@ -371,14 +410,23 @@ func build_road(parent: Node3D, entity: Dictionary, all: Array, index: int) -> v
 	var root := Node3D.new()
 	root.name = "Road"
 	parent.add_child(root)
-	root.add_child(road_mesh(curbs, Color(style["side"] as String)))
-	root.add_child(road_mesh(surface, Color(style["color"] as String)))
-	root.add_child(road_mesh(paint, Color(style["line"] as String) if false else Color("#e8e6df")))
+	root.add_child(road_mesh(curbs, Color(style["side"] as String), parent))
+	root.add_child(road_mesh(surface, Color(style["color"] as String), parent))
+	root.add_child(road_mesh(paint, Color("#e8e6df"), parent))
 	mark_run(root, points, width * 0.5 + (SIDEWALK if entity.get("walk", true) else 0.0) + 0.4)
 
-func road_mesh(tool: SurfaceTool, color: Color) -> MeshInstance3D:
+func road_mesh(tool: SurfaceTool, color: Color, parent: Node3D) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	var mesh := tool.commit()
+	if parent.has_meta("terrain") and mesh != null and mesh.get_surface_count() > 0:
+		var terrain = parent.get_meta("terrain")
+		var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(0, vertices.size(), 3):
+			drape_triangle(surface, vertices[i], vertices[i+1], vertices[i+2], terrain)
+		surface.generate_normals()
+		mesh = surface.commit()
 	instance.mesh = mesh
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
@@ -387,6 +435,28 @@ func road_mesh(tool: SurfaceTool, color: Color) -> MeshInstance3D:
 	instance.material_override = material
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return instance
+
+func drape_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, terrain, depth := 0) -> void:
+	var ab := a.distance_squared_to(b)
+	var bc := b.distance_squared_to(c)
+	var ca := c.distance_squared_to(a)
+	if maxf(ab,maxf(bc,ca)) > 2.25 and depth < 15:
+		if ab >= bc and ab >= ca:
+			var m := (a+b)*0.5
+			drape_triangle(surface,a,m,c,terrain,depth+1)
+			drape_triangle(surface,m,b,c,terrain,depth+1)
+		elif bc >= ca:
+			var m := (b+c)*0.5
+			drape_triangle(surface,a,b,m,terrain,depth+1)
+			drape_triangle(surface,a,m,c,terrain,depth+1)
+		else:
+			var m := (c+a)*0.5
+			drape_triangle(surface,a,b,m,terrain,depth+1)
+			drape_triangle(surface,m,b,c,terrain,depth+1)
+		return
+	for p in [a,b,c]:
+		surface.set_normal(Vector3.UP)
+		surface.add_vertex(p+Vector3.UP*terrain.height_at(Vector2(p.x,p.z)))
 
 func quad(tool: SurfaceTool, corners: Array, level: float) -> void:
 	for tri in [[0, 1, 2], [0, 2, 3]]:
@@ -484,6 +554,8 @@ func crosswalk(tool: SurfaceTool, centre: Vector2, direction: Vector2, width: fl
 			middle + direction * 1.2 + side * 0.22, middle - direction * 1.2 + side * 0.22], level)
 
 static func valid_published(layout: Dictionary) -> bool:
+	if layout.has("terrain") and not TERRAIN.valid_encoded(layout["terrain"]):
+		return false
 	if layout.get("version") != 2 or not layout.get("objects") is Array or layout["objects"].size() > 650:
 		return false
 	var outline = layout.get("border", [])
