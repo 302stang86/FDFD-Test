@@ -9,6 +9,9 @@ const CHARACTER_PREVIEW := preload("res://bot_model.gd")
 const CROSSHAIR := preload("res://crosshair.gd")
 const MAP_FILE := "user://arenas.json"
 const BUNDLED_MAPS := {"Strip Mall Plaza": "res://maps/strip_mall_plaza.json"}
+# Raise the revision when a bundled map changes. Fingerprints identify untouched copies of earlier revisions.
+const BUNDLED_REVISION := 3
+const BUNDLED_EARLIER := {"Strip Mall Plaza": ["da62cc5a995ccbfa03997698e3c35ad2", "2debae95aac6a9d0661db7022c66ad9d"]}
 const CONDITIONS := preload("res://arena_conditions.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const DEV_ACCOUNT_EMAIL_HASH := "989a624e9f99da8294059ede331de09ab85bfacfad2544d21f22bb9e171c5d4e"
@@ -1334,24 +1337,35 @@ func on_community_result(result: Dictionary) -> void:
 		community_use.disabled = community_list.get_selected_items().is_empty()
 		community_status.text = "Choose a map for solo play or a duel you host." if not community_entries.is_empty() else "No maps have been published yet."
 
-# Maps shipped with the game are copied into the local list once, so they can be edited or deleted.
+# Maps shipped with the game are copied into the local list, so they can be edited or deleted.
+# A newer revision replaces an untouched copy. An edited copy is kept and the new one is added beside it.
 func add_bundled_maps() -> void:
 	var changed := false
 	for title in BUNDLED_MAPS:
-		if settings.get_value("bundled_maps", title, false):
+		var revision := int(settings.get_value("bundled_maps", title, 0))
+		if revision >= BUNDLED_REVISION:
 			continue
 		var layout = JSON.parse_string(FileAccess.get_file_as_string(BUNDLED_MAPS[title]))
 		if not layout is Dictionary:
 			continue
-		if not saved_maps.has(title):
-			saved_maps[title] = layout
-			changed = true
+		var target := ""
+		if saved_maps.has(title):
+			if revision > 0:
+				var untouched: bool = map_fingerprint(saved_maps[title]) in BUNDLED_EARLIER.get(title, [])
+				target = title if untouched else title + " (updated)"
+		elif revision == 0:
+			target = title
+		if not target.is_empty():
+			saved_maps[target] = layout
 			if not write_maps():
 				continue
-		settings.set_value("bundled_maps", title, true)
+		settings.set_value("bundled_maps", title, BUNDLED_REVISION)
 		changed = true
 	if changed:
 		settings.save(CONFIG_FILE)
+
+func map_fingerprint(layout) -> String:
+	return JSON.stringify(JSON.parse_string(JSON.stringify(layout, "", true)), "", true).md5_text()
 
 func write_maps() -> bool:
 	var file := FileAccess.open(MAP_FILE, FileAccess.WRITE)

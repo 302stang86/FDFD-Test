@@ -47,6 +47,7 @@ const LAUNCHER_SPLIT_DISTANCE := 1.0
 const LAUNCHER_SPREAD_RADIUS := 0.34
 const PROJECTILE_VOLLEY_HIT_CAP := 1
 const CROSSHAIR := preload("res://crosshair.gd")
+const SCOPE_VIEW := preload("res://scope_view.gd")
 const PLAYER_PAINT := Color("#278cff")
 const BOT_PAINT := Color("#fa4eaa")
 const SHOT_SOUNDS: Array[AudioStream] = [
@@ -127,6 +128,8 @@ var hit_circles: Array[Panel] = []
 var empty_hit_style: StyleBoxFlat
 var filled_hit_style: StyleBoxFlat
 var crosshair: CROSSHAIR
+var scope_view: SCOPE_VIEW
+var scoped := false
 var crosshair_style := 0
 var crosshair_color := CROSSHAIR.RETICLE_COLORS[3]
 var crosshair_size := CROSSHAIR.DEFAULT_SIZE
@@ -326,6 +329,10 @@ func _ready() -> void:
 	create_shot_audio()
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
+	scope_view = SCOPE_VIEW.new()
+	scope_view.hide()
+	overlay.add_child(scope_view)
+	scope_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	create_edge_glow(overlay)
 	hud = Label.new()
 	hud.position = Vector2(20, 18)
@@ -688,11 +695,27 @@ func _unhandled_input(event: InputEvent) -> void:
 			fire_requested = true
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var look: Vector2 = event.relative * LOOK * float(pointer_settings.sensitivity)
+		if scoped:
+			look *= clampf(camera.fov / default_fov, 0.25, 1.0) # finer aim through the scope
 		player.rotate_y(-look.x)
 		camera.rotation.x = clampf(camera.rotation.x - look.y, -1.45, 1.45)
 
+# Swaps the held marker and crosshair for the telescopic view, and back.
+func set_scope(enabled: bool) -> void:
+	if enabled:
+		scope_view.show_for(marker_id == MARKERS.SCOUT)
+	if enabled == scoped:
+		return
+	scoped = enabled
+	scope_view.visible = enabled
+	crosshair.modulate.a = 0.0 if enabled else 1.0
+	for part in marker_view.get_children():
+		if part is Node3D:
+			part.visible = not enabled
+
 func _physics_process(delta: float) -> void:
 	if outcome != "" or (online_client != null and opponent == null):
+		set_scope(false)
 		return
 	var has_controls := mobile_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if online_client != null:
@@ -735,6 +758,7 @@ func _physics_process(delta: float) -> void:
 		if go_left == 0.0 and player_respawn_left <= 0.0:
 			update_countdown()
 	if online_client != null and not has_controls:
+		set_scope(false)
 		advance_paintballs(delta)
 		update_hud()
 		return
@@ -748,10 +772,12 @@ func _physics_process(delta: float) -> void:
 		update_timed_respawns(delta)
 	advance_paintballs(delta)
 	if player_respawn_left > 0.0 or (online_coop and health <= 0):
+		set_scope(false)
 		bot_ai.update(delta)
 		update_hud()
 		return
 	if outcome != "" or not has_controls:
+		set_scope(false)
 		update_hud()
 		return
 	var direction := Vector3(
@@ -813,6 +839,7 @@ func _physics_process(delta: float) -> void:
 	supplies.update_player_laser()
 	cooldown = maxf(cooldown - delta, -delta)
 	camera.fov = move_toward(camera.fov, default_fov - (float(MARKERS.ZOOM[marker_id]) if aiming else 0.0), delta * 145.0)
+	set_scope(aiming and MARKERS.has_scope(marker_id) and marker_view.aim_blend > 0.8)
 	update_trigger(delta, fire_held(), aiming)
 	if reload > 0:
 		reload = maxf(reload - delta, 0)
@@ -1870,6 +1897,8 @@ func update_falls() -> void:
 		body.set_meta("fall_peak", peak)
 
 func rebuild_marker_view() -> void:
+	if scope_view != null:
+		set_scope(false)
 	var was_hidden: bool = marker_view != null and not marker_view.visible
 	if marker_view != null:
 		marker_view.queue_free()

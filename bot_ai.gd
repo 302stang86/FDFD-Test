@@ -12,9 +12,28 @@ const REACTION := [0.64, 0.38, 0.24]
 const AIM_SPREAD := [0.105, 0.071, 0.045]
 const THINK_INTERVAL := [0.36, 0.26, 0.19]
 const SHARE_CHANCE := [0.55, 0.83, 1.0]
+# Fine enough that a 1.48 m doorway stays open wherever it sits on the grid.
+const NAV_CELL := 0.2
+const NAV_RADIUS := 0.4
 const STANDOFF := [6.0, 9.0, 17.0, 12.5, 10.5]
 const ARRIVE_DISTANCE := 1.6
-const PATROL_TIMEOUT := 25.0
+const PATROL_TIMEOUT := 35.0
+const INDOOR_CHANCE := 0.65
+const DETOUR_CHANCE := 0.6 # objective matches: chance to search a nearby building between holds
+const DETOUR_RANGE := 40.0
+const SWEEP_RANGE := 20.0 # next room or floor while searching a building
+const VISITED_LIMIT := 14
+const UPPER_FLANK_CHANCE := 0.4
+# Escape jumps from upper floors and roofs.
+const LEAP_MIN_HEIGHT := 1.8
+const LEAP_MAX_DROP := 7.8
+const LEAP_RUN_SPEED := 4.65
+const LEAP_VAULT_HEIGHT := 1.25 # clears parapets and rails, not full walls or windows
+const LEAP_SEARCH_RANGE := 12.0 # how far a pressed bot will run to reach a way down
+const LEAP_NEW_SPOTS := 6 # spots measured per search, so the work is spread out
+# Kept short so bots do not cut corners into door jambs and stair walls.
+const WAYPOINT_REACH := 0.18
+const INDOOR_SPACING := 3.0
 const STALL_SECONDS := 1.5
 const UNSEEN_COVER_SECONDS := 2.5
 const PERCH_SECONDS := 7.0
@@ -68,6 +87,16 @@ class BotState:
 	var lurk_cooldown := 0.0
 	var objective_hold := 0.0
 	var objective_arrived := false
+	var detour := Vector3.INF
+	var unstick_left := 0.0
+	var unstick_direction := Vector3.ZERO
+	var sweep_left := 0
+	var detour_cooldown := 0.0
+	var visited: Array[Vector3] = []
+	var hurt_left := 0.0
+	var leap: Dictionary = {}
+	var leap_cooldown := 0.0
+	var stumble_left := 0.0
 	var perch_time := 0.0
 	var perch_cooldown := 0.0
 	var unseen_time := 0.0
@@ -81,6 +110,11 @@ var states: Dictionary = {}
 var team_reports: Dictionary = {}
 var nav_region: NavigationRegion3D
 var high_ground := PackedVector3Array()
+var indoor_points: Array[Vector3] = []
+var indoor_ready := false
+var leaps_taken := 0
+var leap_spots := {} # upper-level point -> ways down measured from it
+var leap_scan := 0
 var arena: Node3D
 var difficulty: int
 var step_timer := 0.0
@@ -117,10 +151,10 @@ func bake_map() -> void:
 			geometry.add_projected_obstruction(vertices, -0.1, 30.1, false)
 	var mesh := NavigationMesh.new()
 	mesh.agent_height = 1.625
-	mesh.agent_radius = 0.5
+	mesh.agent_radius = NAV_RADIUS
 	mesh.agent_max_climb = 0.375
 	mesh.agent_max_slope = 40.0
-	mesh.cell_size = 0.25
+	mesh.cell_size = NAV_CELL
 	mesh.cell_height = 0.125
 	mesh.region_min_size = 2.0
 	NavigationServer3D.bake_from_source_geometry_data(mesh, geometry)
@@ -135,9 +169,19 @@ func bake_map() -> void:
 	nav_region.tree_exited.connect(func(): NavigationServer3D.free_rid(nav_map))
 	arena.add_child(nav_region)
 	tactical_nodes = TACTICAL_NODES.new(arena)
-	for vertex in mesh.get_vertices():
-		if vertex.y > 0.8 and vertex.y < 3.3:
-			high_ground.append(vertex)
+	# Perches come from level surfaces only, so marksmen do not camp halfway up a stair.
+	var vertices := mesh.get_vertices()
+	for polygon in range(mesh.get_polygon_count()):
+		var corners := mesh.get_polygon(polygon)
+		var low := INF
+		var high := -INF
+		for corner in corners:
+			low = minf(low, vertices[corner].y)
+			high = maxf(high, vertices[corner].y)
+		if low > 0.8 and high < 3.3 and high - low < 0.05:
+			for corner in corners:
+				if not high_ground.has(vertices[corner]):
+					high_ground.append(vertices[corner])
 
 func box_faces(size: Vector3) -> PackedVector3Array:
 	var half := size * 0.5
@@ -161,6 +205,8 @@ func reset() -> void:
 	step_timer = 0.0
 
 func register(bot: CharacterBody3D, team: int, index: int, skin: int) -> void:
+	# The engine default stops a body dead when it meets a wall or jamb nearly head-on.
+	bot.wall_min_slide_angle = 0.0
 	var bot_state := BotState.new()
 	bot_state.personality = ROSTER.profile(skin)
 	bot_state.role = ROSTER.pick_role(skin)
@@ -171,6 +217,7 @@ func register(bot: CharacterBody3D, team: int, index: int, skin: int) -> void:
 	bot_state.patrol = Vector3.INF
 	bot_state.search_angle = fmod(index * 2.4, TAU)
 	bot_state.lurk_cooldown = randf_range(3.0, 9.0)
+	bot_state.detour_cooldown = randf_range(4.0, 20.0)
 	bot_state.think_left = 0.12 * index
 	bot_state.tactic_refresh = fmod(0.071 * index, 0.5)
 	bot_state.flank = 1.0 if index % 2 == 0 else -1.0
@@ -215,6 +262,7 @@ func heard(source_team: int, point: Vector3, radius: float) -> void:
 func hit(bot: CharacterBody3D, from: Vector3) -> void:
 	var bot_state: BotState = states[bot]
 	bot_state.last_threat = from
+	bot_state.hurt_left = 2.0
 	bot_state.tactic.clear()
 	bot_state.climbing = false
 	bot.get_meta("paint_sprite").set_climbing(false)
@@ -243,6 +291,7 @@ func update(delta: float) -> void:
 		step_timer = 0.35
 	for bot in states:
 		tick_bot(bot, states[bot], delta)
+	survey_drop(2)
 
 func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	state.think_left -= delta
@@ -260,12 +309,19 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	state.lurk_cooldown -= delta
 	state.perch_cooldown -= delta
 	state.strafe_left -= delta
+	state.hurt_left -= delta
+	state.leap_cooldown -= delta
+	state.detour_cooldown -= delta
 	if state.reload_left > 0.0:
 		state.reload_left = maxf(0.0, state.reload_left - delta)
 		if state.reload_left == 0.0:
 			state.ammo = arena.MAGAZINES[state.marker]
 	if state.climbing:
 		tick_climb(bot, state, delta)
+		update_laser(bot, state)
+		return
+	if not state.leap.is_empty() or state.stumble_left > 0.0:
+		tick_leap(bot, state, delta)
 		update_laser(bot, state)
 		return
 	if state.think_left <= 0.0:
@@ -342,6 +398,12 @@ func watch_for_stall(bot: CharacterBody3D, state: BotState, delta: float, restin
 	if state.stall_time < STALL_SECONDS:
 		return
 	state.stall_time = 0.0
+	if travelling:
+		# Snagged on geometry: back off at an angle before choosing a new route.
+		var ahead := state.path[state.path_index] - bot.position
+		ahead.y = 0.0
+		state.unstick_direction = ahead.normalized().rotated(Vector3.UP, randf_range(1.7, 2.6) * (1.0 if randf() < 0.5 else -1.0))
+		state.unstick_left = 0.7
 	if state.perch_time > 0.0 or state.role == Role.MARKSMAN:
 		# Give up on a perch that cannot be reached.
 		state.perch_time = 0.0
@@ -350,6 +412,7 @@ func watch_for_stall(bot: CharacterBody3D, state: BotState, delta: float, restin
 	state.destination = Vector3.INF
 	state.patrol = Vector3.INF
 	state.objective_point = Vector3.INF
+	state.detour = Vector3.INF
 	state.strafe_left = 0.0
 	state.cover_refresh = 0.0
 	state.flank_focus = Vector3.INF
@@ -361,22 +424,109 @@ func watch_for_stall(bot: CharacterBody3D, state: BotState, delta: float, restin
 func flat_distance(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
+func arrived(from: Vector3, goal: Vector3) -> bool:
+	return flat_distance(from, goal) < ARRIVE_DISTANCE and absf(from.y - goal.y) < 1.3
+
+# Walkable spots under a roof or on an upper level, roofs and skywalks included. Found on first use, once physics is ready.
+func find_indoor_points() -> void:
+	indoor_ready = true
+	indoor_points.clear()
+	leap_spots.clear()
+	leap_scan = 0
+	var nav_map := nav_region.get_navigation_map()
+	var edge: float = arena.arena_edge - 2.0
+	var steps := floori(edge * 2.0 / INDOOR_SPACING)
+	for level in range(4):
+		for x in range(steps + 1):
+			for z in range(steps + 1):
+				var sample := Vector3(-edge + x * INDOOR_SPACING, level * 2.5 + 0.25, -edge + z * INDOOR_SPACING)
+				var point := NavigationServer3D.map_get_closest_point(nav_map, sample)
+				if flat_distance(point, sample) > 0.5 or absf(point.y - sample.y) > 0.5:
+					continue
+				var above: Dictionary = arena.trace(point + Vector3.UP * 0.3, point + Vector3.UP * 3.2, RID())
+				if point.y > 2.0 or above.get("collider") is StaticBody3D:
+					if not indoor_points.has(point):
+						indoor_points.append(point)
+
+# A reachable upper floor or roof within shooting distance of the last sighting.
+func upper_flank(bot: CharacterBody3D, focus: Vector3) -> Vector3:
+	if not indoor_ready:
+		find_indoor_points()
+	for attempt in range(30):
+		if indoor_points.is_empty():
+			break
+		var point: Vector3 = indoor_points.pick_random()
+		var span := flat_distance(point, focus)
+		if point.y > 2.0 and span > 6.0 and span < 22.0 and flat_distance(bot.position, point) < 28.0 and reachable(bot.position, point):
+			return point
+	return Vector3.INF
+
+func remember_visit(state: BotState, point: Vector3) -> void:
+	state.visited.append(point)
+	if state.visited.size() > VISITED_LIMIT:
+		state.visited.pop_front()
+
+func was_visited(state: BotState, point: Vector3) -> bool:
+	for old in state.visited:
+		if flat_distance(old, point) < 6.0 and absf(old.y - point.y) < 1.5:
+			return true
+	return false
+
+func nearby_indoor_point(bot: CharacterBody3D) -> Vector3:
+	if not indoor_ready:
+		find_indoor_points()
+	var state: BotState = states[bot]
+	remember_visit(state, bot.position)
+	var fallback := Vector3.INF
+	for attempt in range(20):
+		if indoor_points.is_empty():
+			break
+		var point: Vector3 = indoor_points.pick_random()
+		if flat_distance(bot.position, point) < DETOUR_RANGE and not was_visited(state, point) and reachable(bot.position, point):
+			if point.y > 2.0:
+				return point
+			fallback = point
+	return fallback
+
 func reachable(from: Vector3, to: Vector3, slack: float = 1.2) -> bool:
 	var path := NavigationServer3D.map_get_path(nav_region.get_navigation_map(), from, to, true)
 	return not path.is_empty() and flat_distance(path[-1], to) <= slack and absf(path[-1].y - to.y) <= 1.2
 
 # Pick a reachable point anywhere in the arena, away from where teammates are already headed.
 func pick_patrol(bot: CharacterBody3D, state: BotState) -> Vector3:
-	var pool: Array[Vector3] = arena.respawn_candidates.duplicate()
-	pool.shuffle()
+	if not indoor_ready:
+		find_indoor_points()
+	remember_visit(state, bot.position)
+	# Having reached a building, keep working through its rooms and floors before moving on.
+	var nearby: Array[Vector3] = []
+	if state.sweep_left > 0:
+		nearby.assign(indoor_points.filter(func(point: Vector3) -> bool: return flat_distance(bot.position, point) < SWEEP_RANGE and not was_visited(state, point)))
+	var sweeping := not nearby.is_empty()
+	var indoors := sweeping or (not indoor_points.is_empty() and randf() < INDOOR_CHANCE)
+	var pool: Array[Vector3] = []
+	if indoors:
+		var source: Array[Vector3] = nearby if sweeping else indoor_points
+		for attempt in range(24):
+			pool.append(source.pick_random())
+		if sweeping:
+			state.sweep_left -= 1
+		else:
+			state.sweep_left = randi_range(2, 4)
+	else:
+		pool.assign(arena.respawn_candidates)
+		pool.shuffle()
 	var lead := hunting_lead(state) if randf() < 0.65 else Vector3.INF
 	var best := Vector3.INF
 	var best_score := -INF
 	for point: Vector3 in pool:
 		var distance := flat_distance(bot.position, point)
-		var score := randf() * 20.0 - (30.0 if distance < 12.0 else 0.0) - distance * 0.1
+		var score := randf() * 20.0 - (30.0 if distance < (6.0 if indoors else 12.0) else 0.0) - distance * (0.1 if sweeping else (0.25 if indoors else 0.1))
+		if indoors:
+			# A different floor and ground not covered lately are worth more.
+			score += 9.0 if absf(point.y - bot.position.y) > 1.8 else 0.0
+			score -= 25.0 if was_visited(state, point) else 0.0
 		if lead.is_finite():
-			score -= flat_distance(point, lead) * 0.9
+			score -= flat_distance(point, lead) * (0.1 if sweeping else (0.35 if indoors else 0.9))
 		for teammate in states:
 			var other: BotState = states[teammate]
 			if teammate == bot or other.team != state.team:
@@ -473,17 +623,30 @@ func patrol_think(bot: CharacterBody3D, state: BotState) -> void:
 		state.lurk_cooldown = maxf(state.lurk_cooldown, 6.0)
 	var goal := Vector3.INF
 	if objective:
-		var arrived := state.objective_point.is_finite() and flat_distance(bot.position, state.objective_point) < ARRIVE_DISTANCE
-		if arrived and not state.objective_arrived:
+		# Now and then a bot leaves the direct line to clear a building or take an upper level.
+		if state.detour_cooldown <= 0.0:
+			if not state.detour.is_finite() and randf() < 0.3:
+				state.detour = nearby_indoor_point(bot)
+				state.patrol_left = PATROL_TIMEOUT
+			state.detour_cooldown = randf_range(14.0, 30.0)
+		var at_goal := state.objective_point.is_finite() and flat_distance(bot.position, state.objective_point) < ARRIVE_DISTANCE
+		if at_goal and not state.objective_arrived:
 			state.objective_hold = randf_range(2.0, 4.5)
 			state.objective_arrived = true
-		if not state.objective_point.is_finite() or (arrived and state.objective_hold <= 0.0):
+		if not state.objective_point.is_finite() or (at_goal and state.objective_hold <= 0.0):
+			if at_goal and not state.detour.is_finite() and randf() < DETOUR_CHANCE:
+				state.detour = nearby_indoor_point(bot)
+				state.patrol_left = PATROL_TIMEOUT
 			state.objective_point = spread_objective_goal(bot, state)
 			state.objective_arrived = false
-		if state.objective_point.is_finite():
+		if state.detour.is_finite() and (arrived(bot.position, state.detour) or state.patrol_left <= 0.0):
+			state.detour = Vector3.INF
+		if state.detour.is_finite():
+			goal = state.detour
+		elif state.objective_point.is_finite():
 			goal = Vector3(state.objective_point.x, bot.position.y, state.objective_point.z)
 	if not goal.is_finite():
-		if not state.patrol.is_finite() or flat_distance(bot.position, state.patrol) < ARRIVE_DISTANCE or state.patrol_left <= 0.0:
+		if not state.patrol.is_finite() or arrived(bot.position, state.patrol) or state.patrol_left <= 0.0:
 			state.patrol = pick_patrol(bot, state)
 			state.patrol_left = PATROL_TIMEOUT
 		goal = state.patrol
@@ -566,6 +729,8 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 		away = Vector3.FORWARD
 	var previous := state.action
 	state.action = choose_action(bot, state, visible)
+	if consider_leap(bot, state, visible):
+		return
 	var destination := focus
 	if bot.get_meta("tactical_hidden", false) and state.hide_hold > 0.0 and not state.tactic.is_empty():
 		set_destination(bot, state, state.tactic["point"])
@@ -611,6 +776,10 @@ func think(bot: CharacterBody3D, state: BotState) -> void:
 		"flank":
 			if previous != state.action or state.flank_focus.distance_to(focus) > 3.5:
 				state.flank_goal = focus + away.rotated(Vector3.UP, state.flank * 1.12) * STANDOFF[state.role]
+				if randf() < UPPER_FLANK_CHANCE:
+					var perch := upper_flank(bot, focus)
+					if perch.is_finite():
+						state.flank_goal = perch
 				state.flank_focus = focus
 			destination = state.flank_goal
 			if bot.position.distance_to(destination) < 1.6:
@@ -758,6 +927,266 @@ func cover_position(bot: CharacterBody3D, threat: Vector3, retreat: bool) -> Pac
 			best_score = score
 	return PackedVector3Array([best, best_peek])
 
+# Under pressure on an upper level, a bot may bail out over an edge.
+func consider_leap(bot: CharacterBody3D, state: BotState, visible: bool) -> bool:
+	if state.leap_cooldown > 0.0 or bot.position.y < LEAP_MIN_HEIGHT or not bot.is_on_floor():
+		return false
+	var hurt := state.hurt_left > 0.0
+	var close := visible and bot.position.distance_to(state.memory) < 16.0
+	var pressed := hurt or close or state.action == "retreat" or state.visible_count >= 2
+	if not pressed:
+		return false
+	state.leap_cooldown = 1.5
+	var plan := find_drop(bot, state.memory)
+	if plan.is_empty():
+		return false
+	var cornered: bool = hurt or state.action in ["retreat", "cover"] or state.reload_left > 0.0 or state.visible_count >= 2
+	var willing := clampf((0.8 if hurt else (0.6 if cornered else 0.3)) + float(state.personality[6]) * 0.2, 0.15, 0.95)
+	if plan["drop"] > 4.0:
+		willing *= 0.75
+	if plan["drop"] >= arena.FALL_DAMAGE_DROP:
+		# A fall that costs a hit is a last resort, and never a fatal one.
+		if not hurt or int(bot.get_meta("health", 1)) < 2:
+			return false
+		willing *= 0.4
+	if randf() > willing:
+		state.leap_cooldown = 3.0
+		return false
+	start_leap(bot, state, plan)
+	return true
+
+func start_leap(bot: CharacterBody3D, state: BotState, plan: Dictionary) -> void:
+	state.leap = plan
+	state.leap["stage"] = -1 if plan.has("via") else 0
+	state.leap["time"] = 0.0
+	state.leap_cooldown = 10.0
+	state.path.clear()
+	state.destination = Vector3.INF
+	state.tactic.clear()
+	end_lurk(state)
+	state.perch_time = 0.0
+	bot.set_meta("tactical_hidden", false)
+	arena.set_bot_crouch(bot, false)
+
+# Looks all round for an edge with a safe, walkable landing below, favoring ones that break line of sight.
+func find_drop(bot: CharacterBody3D, threat: Vector3) -> Dictionary:
+	var was_crouched: bool = bot.get_meta("crouched")
+	arena.set_bot_crouch(bot, false)
+	var plans: Array = drops_from(bot, bot.position)
+	# Nothing straight ahead: consider balconies, rails and open doors a short run away.
+	if not indoor_ready:
+		find_indoor_points()
+	var nearby := indoor_points.filter(func(point: Vector3) -> bool:
+		return absf(point.y - bot.position.y) < 0.8 and flat_distance(bot.position, point) < LEAP_SEARCH_RANGE)
+	nearby.sort_custom(func(a: Vector3, b: Vector3) -> bool: return flat_distance(bot.position, a) < flat_distance(bot.position, b))
+	var measured := 0
+	var nav_map := nav_region.get_navigation_map()
+	for point: Vector3 in nearby:
+		if not leap_spots.has(point):
+			if measured >= LEAP_NEW_SPOTS:
+				continue
+			measured += 1
+			leap_spots[point] = drops_from(bot, point)
+		if leap_spots[point].is_empty():
+			continue
+		var path := NavigationServer3D.map_get_path(nav_map, bot.position, point, true)
+		if path.is_empty() or path[-1].distance_to(point) > 0.6:
+			continue
+		var length := 0.0
+		for corner in range(1, path.size()):
+			length += path[corner - 1].distance_to(path[corner])
+		# A way down is no use if reaching it means running at the threat.
+		if length > LEAP_SEARCH_RANGE + 3.0 or point.distance_to(threat) < minf(5.0, bot.position.distance_to(threat)):
+			continue
+		for found: Dictionary in leap_spots[point]:
+			var routed := found.duplicate()
+			routed["via"] = point
+			routed["run"] = length
+			plans.append(routed)
+	arena.set_bot_crouch(bot, was_crouched)
+	var away := Vector3(bot.position.x - threat.x, 0, bot.position.z - threat.z).normalized()
+	var best := {}
+	var best_score := -INF
+	for plan: Dictionary in plans:
+		var direction: Vector3 = plan["direction"]
+		var edge: float = plan["edge"]
+		var landing: Vector3 = plan["landing"]
+		var sight: Dictionary = arena.trace(landing + Vector3.UP * 0.9, threat + Vector3.UP * 1.14, bot.get_rid())
+		var hidden: bool = sight.get("collider") is StaticBody3D
+		var heading := direction.dot(away)
+		if heading < -0.45 and not hidden:
+			continue
+		var score := heading * 3.0 - edge * 0.5 - float(plan.get("run", 0.0)) * 0.45 - float(plan["drop"]) * 0.35 + landing.distance_to(threat) * 0.15
+		score += (4.0 if hidden else 0.0) - (0.6 if plan["vault"] else 0.0)
+		if score > best_score:
+			best = plan
+			best_score = score
+	return best
+
+# Measures ways down a few upper-level spots per frame, so a pressed bot already knows them.
+func survey_drop(budget: int) -> void:
+	if states.is_empty() or nav_region == null:
+		return
+	if not indoor_ready:
+		find_indoor_points()
+	if leap_scan >= indoor_points.size():
+		return
+	var scout: CharacterBody3D = states.keys()[0]
+	if scout.get_meta("crouched"):
+		return
+	var skipped := 0
+	while leap_scan < indoor_points.size() and budget > 0 and skipped < 200:
+		var point: Vector3 = indoor_points[leap_scan]
+		leap_scan += 1
+		if point.y < LEAP_MIN_HEIGHT or leap_spots.has(point):
+			skipped += 1
+			continue
+		leap_spots[point] = drops_from(scout, point)
+		budget -= 1
+
+# Every usable way down within a short run-up of one standing position.
+func drops_from(bot: CharacterBody3D, origin: Vector3) -> Array:
+	var plans: Array = []
+	for index in range(16):
+		var direction := Vector3.FORWARD.rotated(Vector3.UP, index * TAU / 16.0)
+		for step in range(1, 17):
+			var probe := origin + direction * (step * 0.35)
+			if arena.trace(probe + Vector3.UP * 0.4, probe + Vector3.DOWN * 1.4, bot.get_rid()).is_empty():
+				var plan := plan_drop(bot, origin, direction, step * 0.35)
+				if not plan.is_empty():
+					plans.append(plan)
+				break
+	return plans
+
+# Sweeps the bot's own body through the run-up, any vault and the fall.
+func plan_drop(bot: CharacterBody3D, origin: Vector3, direction: Vector3, edge: float) -> Dictionary:
+	var start := Transform3D(bot.global_transform.basis, origin + Vector3.UP * 0.04)
+	var hit := KinematicCollision3D.new()
+	var reach := maxf(0.0, edge - 0.45)
+	var vault := false
+	var takeoff := start.origin + direction * reach
+	var release := start.origin + direction * (edge + 0.3)
+	if bot.test_move(start, release - start.origin, hit):
+		# Something along the edge: try going over the top of it.
+		takeoff = start.origin + hit.get_travel() * 0.95
+		takeoff.y = start.origin.y
+		if Vector2(takeoff.x - start.origin.x, takeoff.z - start.origin.z).length() > edge + 0.1:
+			return {}
+		var raised := Transform3D(start.basis, takeoff + Vector3.UP * LEAP_VAULT_HEIGHT)
+		release = start.origin + direction * (edge + 0.7) + Vector3.UP * LEAP_VAULT_HEIGHT
+		if bot.test_move(Transform3D(start.basis, takeoff), Vector3.UP * LEAP_VAULT_HEIGHT) or bot.test_move(raised, release - raised.origin):
+			return {}
+		vault = true
+	var velocity := direction * (2.2 if vault else 3.4) + Vector3.UP * (0.6 if vault else 2.0)
+	var current := Transform3D(start.basis, release if vault else takeoff)
+	for index in range(1, 40):
+		var time := index * 0.06
+		var next := (release if vault else takeoff) + velocity * time + Vector3.DOWN * (0.5 * TRAVERSAL.GRAVITY * time * time)
+		if bot.test_move(current, next - current.origin, hit):
+			var landing := current.origin + hit.get_travel()
+			var drop := origin.y - landing.y
+			if hit.get_angle(0, Vector3.UP) > bot.floor_max_angle or not hit.get_collider() is StaticBody3D or drop < LEAP_MIN_HEIGHT or drop > LEAP_MAX_DROP:
+				return {}
+			# Only land where there is a way on, never on a prop or in a sealed yard.
+			var nav_map := nav_region.get_navigation_map()
+			var ground := NavigationServer3D.map_get_closest_point(nav_map, landing + Vector3.UP * 0.25)
+			if flat_distance(ground, landing) > 0.6 or absf(ground.y - landing.y) > 0.7 or arena.respawn_candidates.is_empty():
+				return {}
+			var exits := 0
+			for attempt in range(3):
+				if reachable(ground, arena.respawn_candidates[(attempt * 7) % arena.respawn_candidates.size()]):
+					exits += 1
+			if exits == 0:
+				return {}
+			return {"edge": edge, "direction": direction, "takeoff": takeoff, "over": release, "vault": vault, "velocity": velocity, "landing": landing, "drop": drop}
+		current.origin = next
+	return {}
+
+func tick_leap(bot: CharacterBody3D, state: BotState, delta: float) -> void:
+	var sprite = bot.get_meta("paint_sprite")
+	if state.leap.is_empty():
+		# Landing stumble: crouched, still and unable to shoot while recovering.
+		state.stumble_left -= delta
+		bot.velocity = Vector3(0.0, bot.velocity.y - TRAVERSAL.GRAVITY * delta, 0.0)
+		bot.move_and_slide()
+		sprite.update_motion(state.facing, 0.0, delta)
+		if state.stumble_left <= 0.0:
+			arena.set_bot_crouch(bot, false)
+			state.think_left = 0.0
+		return
+	var plan := state.leap
+	plan["time"] += delta
+	var direction: Vector3 = plan["direction"]
+	if int(plan["stage"]) >= 0:
+		state.facing = direction
+	match int(plan["stage"]):
+		-1: # sprint to the way down, then line up on it exactly
+			var via: Vector3 = plan["via"]
+			var gap := flat_distance(bot.position, via)
+			if gap < 0.15 and absf(bot.position.y - via.y) < 0.8:
+				plan["stage"] = 0
+				plan["time"] = 0.0
+			elif gap < 1.0 and absf(bot.position.y - via.y) < 0.8:
+				var step := Vector3(via.x - bot.position.x, 0.0, via.z - bot.position.z).normalized()
+				state.facing = step
+				bot.velocity = Vector3(step.x * minf(2.7, gap / delta), bot.velocity.y - TRAVERSAL.GRAVITY * delta, step.z * minf(2.7, gap / delta))
+				bot.move_and_slide()
+				sprite.update_motion(state.facing, 2.7, delta)
+			else:
+				state.action = "retreat"
+				set_destination(bot, state, via)
+				follow_path(bot, state, delta)
+			if plan["time"] > 5.0:
+				state.leap = {}
+			return
+		0: # run up to the edge
+			var offset: Vector3 = plan["takeoff"] - bot.position
+			offset.y = 0.0
+			if offset.length() < 0.18 or offset.dot(direction) <= 0.0:
+				plan["stage"] = 1 if plan["vault"] else 3
+				if not plan["vault"]:
+					bot.velocity = plan["velocity"]
+					plan["air"] = 0.0
+					leaps_taken += 1
+			else:
+				bot.velocity = Vector3(offset.normalized().x * LEAP_RUN_SPEED, bot.velocity.y - TRAVERSAL.GRAVITY * delta, offset.normalized().z * LEAP_RUN_SPEED)
+				bot.move_and_slide()
+				if plan["time"] > 2.0:
+					state.leap = {}
+		1, 2: # climb up, then over the obstacle
+			var up: bool = int(plan["stage"]) == 1
+			var waypoint: Vector3 = Vector3(bot.position.x, plan["over"].y, bot.position.z) if up else plan["over"]
+			var motion := (waypoint - bot.position).limit_length(3.4 * delta)
+			bot.velocity = Vector3.ZERO
+			var blocked := bot.move_and_collide(motion) != null
+			if bot.position.distance_to(waypoint) < 0.08:
+				plan["stage"] = int(plan["stage"]) + 1
+				if not up:
+					bot.velocity = plan["velocity"]
+					plan["air"] = 0.0
+					leaps_taken += 1
+			elif blocked or plan["time"] > 3.0:
+				state.leap = {}
+		3: # falling
+			plan["air"] += delta
+			bot.velocity.y -= TRAVERSAL.GRAVITY * delta
+			bot.move_and_slide()
+			if (bot.is_on_floor() and plan["air"] > 0.15) or plan["air"] > 4.0:
+				var drop: float = plan["drop"]
+				state.leap = {}
+				state.stumble_left = 0.25 + drop * 0.13
+				state.reaction_left = maxf(state.reaction_left, state.stumble_left + 0.15)
+				state.burst_left = 0
+				state.reposition_left = 3.0
+				state.cover_refresh = 0.0
+				state.path.clear()
+				state.destination = Vector3.INF
+				state.patrol = Vector3.INF
+				bot.velocity = Vector3.ZERO
+				arena.set_bot_crouch(bot, true)
+	var flat := Vector2(bot.velocity.x, bot.velocity.z).length()
+	sprite.update_motion(state.facing, flat, delta)
+
 func set_destination(bot: CharacterBody3D, state: BotState, destination: Vector3) -> void:
 	if bot.position.distance_to(destination) < 0.75:
 		state.path.clear()
@@ -777,10 +1206,13 @@ func follow_path(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 	while state.path_index < state.path.size():
 		var offset := state.path[state.path_index] - bot.position
 		offset.y = 0
-		if offset.length() > 0.43:
+		if offset.length() > WAYPOINT_REACH:
 			travel = offset.normalized()
 			break
 		state.path_index += 1
+	if state.unstick_left > 0.0:
+		state.unstick_left -= delta
+		travel = state.unstick_direction
 	if is_instance_valid(state.target) and not bot.get_meta("tactical_hidden", false):
 		var face := state.memory - bot.position
 		face.y = 0

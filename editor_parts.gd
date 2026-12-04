@@ -4,6 +4,9 @@ const LEAF_BARRIER := 1 << 17
 const BUILDING_SURFACE := preload("res://building_surface.gdshader")
 const STORY_HEIGHT := 2.5
 const STORY_COUNT := 4
+const STAIR_WIDTH := 1.8
+const STAIR_WALL := 0.12
+const STAIR_GUARD := 1.0 # wall height above the upper floor
 const WINDOW_BARRIER := 1 << 19
 const WALL_IDS := ["build_wall", "build_doorway", "build_window", "build_collapsed"]
 
@@ -47,13 +50,17 @@ static func build(id: String, width := 4.0) -> Node3D:
 			build_collapsed_wall(root, width)
 		"build_straight_stairs":
 			build_flight(root, Vector3.ZERO, Vector3(0, STORY_HEIGHT, -5.0), 14)
+			enclose_straight(root)
 		"build_l_stairs":
 			var half := STORY_HEIGHT / 2
-			build_flight(root, Vector3.ZERO, Vector3(0, half, -2.8), 7)
-			block(root, Vector3(0, half - 0.09, -3.5), Vector3(1.4, 0.18, 1.4), Color("#847a6d"), true, true)
-			build_flight(root, Vector3(0.7, half, -3.5), Vector3(3.5, STORY_HEIGHT, -3.5), 7)
+			var edge := STAIR_WIDTH / 2.0
+			build_flight(root, Vector3.ZERO, Vector3(0, half, -3.5 + edge), 7)
+			block(root, Vector3(0, half - 0.09, -3.5), Vector3(STAIR_WIDTH, 0.18, STAIR_WIDTH), Color("#847a6d"), true, true)
+			build_flight(root, Vector3(edge, half, -3.5), Vector3(3.5, STORY_HEIGHT, -3.5), 7)
+			enclose_l(root)
 		"build_ramp":
 			build_flight(root, Vector3.ZERO, Vector3(0, STORY_HEIGHT, -5.0), 0)
+			enclose_straight(root)
 		"build_floor":
 			block(root, Vector3(0, 0.09, 0), Vector3(4, 0.18, 4), Color("#847a6d"), true, true)
 		"build_roof":
@@ -181,7 +188,7 @@ static func build_flight(root: StaticBody3D, from: Vector3, to: Vector3, steps: 
 	var direction := run.normalized()
 	var slope := to - from
 	var flight := StaticBody3D.new()
-	var width := 1.4
+	var width := STAIR_WIDTH
 	var along := slope.normalized()
 	var across := Vector3.UP.cross(along).normalized()
 	flight.basis = Basis(across, along.cross(across), along)
@@ -199,6 +206,43 @@ static func build_flight(root: StaticBody3D, from: Vector3, to: Vector3, steps: 
 		tread.size = Vector3(width, height + 0.05, step_depth)
 		display(step, tread, Vector3(0, (step_index + 0.5) * height, 0), Color("#968674").darkened(0.10 * (step_index % 2)), true)
 		root.add_child(step)
+
+# A solid wall between two floor-plan points, from `base` up to `top`.
+static func stair_wall(root: StaticBody3D, from: Vector2, to: Vector2, base: float, top: float) -> void:
+	var run := to - from
+	var size := Vector3(STAIR_WALL, top - base, STAIR_WALL)
+	if absf(run.x) > absf(run.y):
+		size.x = absf(run.x)
+	else:
+		size.z = absf(run.y)
+	var middle := (from + to) / 2.0
+	block(root, Vector3(middle.x, (base + top) / 2.0, middle.y), size, Color("#8a7260"), true, true)
+
+# Walls on every side except the entrance at the bottom and the step-off at the top. They rise past
+# the upper floor, so they also guard the stairwell opening there.
+static func enclose_straight(root: StaticBody3D) -> void:
+	var side := (STAIR_WIDTH + STAIR_WALL) / 2.0
+	var top := STORY_HEIGHT + STAIR_GUARD
+	for sign_value in [-1.0, 1.0]:
+		stair_wall(root, Vector2(sign_value * side, 0.0), Vector2(sign_value * side, -5.0), 0.0, top)
+	# closes the space under the high end
+	stair_wall(root, Vector2(-side - STAIR_WALL / 2.0, -5.0 - STAIR_WALL / 2.0), Vector2(side + STAIR_WALL / 2.0, -5.0 - STAIR_WALL / 2.0), 0.0, STORY_HEIGHT - 0.2)
+	# upper-floor rail above the entrance
+	stair_wall(root, Vector2(-side, STAIR_WALL / 2.0), Vector2(side, STAIR_WALL / 2.0), STORY_HEIGHT, top)
+
+static func enclose_l(root: StaticBody3D) -> void:
+	var side := (STAIR_WIDTH + STAIR_WALL) / 2.0
+	var top := STORY_HEIGHT + STAIR_GUARD
+	var near := -3.5 + side
+	var far := -3.5 - side
+	stair_wall(root, Vector2(-side, 0.0), Vector2(-side, far), 0.0, top) # outer side
+	stair_wall(root, Vector2(side, 0.0), Vector2(side, near), 0.0, top) # inner side, first flight
+	stair_wall(root, Vector2(side, near), Vector2(3.5, near), 0.0, top) # inner side, second flight
+	stair_wall(root, Vector2(-side, far), Vector2(3.5, far), 0.0, top) # outer back
+	# closes the space under the high end
+	stair_wall(root, Vector2(3.5 + STAIR_WALL / 2.0, far), Vector2(3.5 + STAIR_WALL / 2.0, near), 0.0, STORY_HEIGHT - 0.2)
+	# upper-floor rail above the entrance
+	stair_wall(root, Vector2(-side, STAIR_WALL / 2.0), Vector2(side, STAIR_WALL / 2.0), STORY_HEIGHT, top)
 
 static func build_oak(root: StaticBody3D) -> void:
 	var bark := Color("#695140")
