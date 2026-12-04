@@ -99,6 +99,9 @@ func bake_map() -> void:
 			continue
 		if collider.shape is BoxShape3D:
 			geometry.add_faces(box_faces(collider.shape.size), collider.global_transform)
+		elif collider.shape is ConcavePolygonShape3D:
+			# Hollow shells of enterable props, so routes go around their walls.
+			geometry.add_faces(collider.shape.get_faces(), collider.global_transform)
 		elif collider.shape is ConvexPolygonShape3D:
 			# Drawn slabs use a triangular prism per triangulated floor face.
 			var points: PackedVector3Array = collider.shape.points
@@ -330,7 +333,7 @@ func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:
 # A patrolling bot that stops making progress without meaning to gets a new goal.
 func watch_for_stall(bot: CharacterBody3D, state: BotState, delta: float, resting: bool) -> void:
 	var travelling := state.path_index < state.path.size()
-	var perched := state.perch_time > 0.0
+	var perched := state.perch_time > 0.0 and not travelling
 	if resting or perched or (state.action != "patrol" and not travelling) or not state.stall_anchor.is_finite() or flat_distance(bot.position, state.stall_anchor) > 0.5:
 		state.stall_anchor = bot.position
 		state.stall_time = 0.0
@@ -339,6 +342,10 @@ func watch_for_stall(bot: CharacterBody3D, state: BotState, delta: float, restin
 	if state.stall_time < STALL_SECONDS:
 		return
 	state.stall_time = 0.0
+	if state.perch_time > 0.0 or state.role == Role.MARKSMAN:
+		# Give up on a perch that cannot be reached.
+		state.perch_time = 0.0
+		state.perch_cooldown = 20.0
 	state.path.clear()
 	state.destination = Vector3.INF
 	state.patrol = Vector3.INF

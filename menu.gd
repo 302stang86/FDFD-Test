@@ -8,6 +8,7 @@ const ARENA := preload("res://arena.tscn")
 const CHARACTER_PREVIEW := preload("res://bot_model.gd")
 const CROSSHAIR := preload("res://crosshair.gd")
 const MAP_FILE := "user://arenas.json"
+const BUNDLED_MAPS := {"Strip Mall Plaza": "res://maps/strip_mall_plaza.json"}
 const CONDITIONS := preload("res://arena_conditions.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const DEV_ACCOUNT_EMAIL_HASH := "989a624e9f99da8294059ede331de09ab85bfacfad2544d21f22bb9e171c5d4e"
@@ -98,6 +99,7 @@ func _ready() -> void:
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(MAP_FILE))
 		if parsed is Dictionary:
 			saved_maps = parsed
+	add_bundled_maps()
 	install_theme()
 	var background := TextureRect.new()
 	background.texture = preload("res://assets/ui/menu_arena_dusk.png")
@@ -1331,6 +1333,25 @@ func on_community_result(result: Dictionary) -> void:
 		community_more.visible = bool(result.get("more", false))
 		community_use.disabled = community_list.get_selected_items().is_empty()
 		community_status.text = "Choose a map for solo play or a duel you host." if not community_entries.is_empty() else "No maps have been published yet."
+
+# Maps shipped with the game are copied into the local list once, so they can be edited or deleted.
+func add_bundled_maps() -> void:
+	var changed := false
+	for title in BUNDLED_MAPS:
+		if settings.get_value("bundled_maps", title, false):
+			continue
+		var layout = JSON.parse_string(FileAccess.get_file_as_string(BUNDLED_MAPS[title]))
+		if not layout is Dictionary:
+			continue
+		if not saved_maps.has(title):
+			saved_maps[title] = layout
+			changed = true
+			if not write_maps():
+				continue
+		settings.set_value("bundled_maps", title, true)
+		changed = true
+	if changed:
+		settings.save(CONFIG_FILE)
 
 func write_maps() -> bool:
 	var file := FileAccess.open(MAP_FILE, FileAccess.WRITE)
