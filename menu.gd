@@ -43,6 +43,11 @@ var frame: VBoxContainer
 var mobile_device := false
 var outfits: OptionButton
 var maps: OptionButton
+var map_preview: SubViewport
+var map_preview_camera: Camera3D
+var map_preview_model: Node3D
+var map_preview_label: Label
+var map_preview_angle := 0.65
 var mode_picker: OptionButton
 var ruleset_picker: OptionButton
 var daylight_picker: OptionButton
@@ -198,6 +203,8 @@ func _ready() -> void:
 	build_aim_controls()
 	home = drawer_views["Arena"]
 	maps = picker("Map", [])
+	build_map_preview(home)
+	maps.item_selected.connect(func(_index: int): refresh_map_preview())
 	daylight_picker = picker("Time of day", ["Map default"] + CONDITIONS.TIMES)
 	weather_picker = picker("Weather", ["Map default"] + CONDITIONS.WEATHER)
 	daylight_picker.tooltip_text = "Applies to solo matches and online duels you host."
@@ -345,6 +352,8 @@ func show_drawer(section: String) -> void:
 	if not binding_action.is_empty():
 		finish_binding("")
 	active_drawer = "" if section == active_drawer else section
+	if active_drawer == "Arena":
+		refresh_map_preview()
 	drawer.visible = not active_drawer.is_empty()
 	for key in drawer_views:
 		drawer_views[key].visible = key == active_drawer
@@ -890,6 +899,74 @@ func save_match_setup() -> void:
 	settings.save(CONFIG_FILE)
 	update_summary()
 
+# A separate, on-demand 3D world uses the same geometry as the playable arena.
+func build_map_preview(parent: Control) -> void:
+	var view := SubViewportContainer.new()
+	view.custom_minimum_size = Vector2(0, 158)
+	view.stretch = true
+	view.stretch_shrink = 1
+	parent.add_child(view)
+	map_preview = SubViewport.new()
+	map_preview.own_world_3d = true
+	map_preview.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	view.add_child(map_preview)
+	var world := WorldEnvironment.new()
+	world.environment = Environment.new()
+	world.environment.background_mode = Environment.BG_COLOR
+	world.environment.background_color = Color("#20263a")
+	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world.environment.ambient_light_color = Color("#e4ebff")
+	world.environment.ambient_light_energy = 0.85
+	map_preview.add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, -35, 0)
+	sun.light_energy = 1.0
+	map_preview.add_child(sun)
+	map_preview_camera = Camera3D.new()
+	map_preview_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	map_preview_camera.far = 500.0
+	map_preview.add_child(map_preview_camera)
+	map_preview_camera.make_current()
+	var controls := HBoxContainer.new()
+	parent.add_child(controls)
+	menu_button(controls, "‹", turn_map_preview.bind(-1))
+	map_preview_label = heading(controls, "3D map preview", 13, Color("#a6afdc"))
+	map_preview_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	menu_button(controls, "›", turn_map_preview.bind(1))
+	view.resized.connect(position_map_preview)
+
+func turn_map_preview(direction: int) -> void:
+	map_preview_angle += float(direction) * PI / 4.0
+	position_map_preview()
+
+func position_map_preview() -> void:
+	if not is_instance_valid(map_preview_model):
+		return
+	var edge: float = map_preview_model.arena_edge
+	var aspect := float(map_preview.size.x) / maxf(float(map_preview.size.y), 1.0)
+	map_preview_camera.size = edge * 3.35 * maxf(1.0, 1.0 / aspect)
+	map_preview_camera.position = Vector3(sin(map_preview_angle), 1.15, cos(map_preview_angle)) * edge * 2.5
+	map_preview_camera.look_at(Vector3(0, 2, 0))
+
+func refresh_map_preview() -> void:
+	if map_preview == null or maps.selected < 0 or active_drawer != "Arena":
+		return
+	if is_instance_valid(map_preview_model):
+		map_preview.remove_child(map_preview_model)
+		map_preview_model.queue_free()
+	var model = ARENA.instantiate()
+	model.menu_preview = true
+	model.process_mode = Node.PROCESS_MODE_DISABLED
+	model.map_id = maps.selected if maps.selected < 3 else 3
+	if maps.selected >= 3:
+		var key := String(maps.get_selected_metadata())
+		model.custom_layout = community_selected.get("layout", {}) if key.begins_with("community:") else saved_maps.get(key.trim_prefix("local:"), {})
+	map_preview_model = model
+	map_preview.add_child(model)
+	map_preview_label.text = "Rotate preview"
+	position_map_preview()
+
 func refresh_maps() -> void:
 	var selected: Variant = maps.get_selected_metadata()
 	if selected == null:
@@ -915,6 +992,7 @@ func refresh_maps() -> void:
 			maps.select(index)
 			break
 	update_summary()
+	refresh_map_preview()
 
 func setup_game_updates(actions: HBoxContainer) -> void:
 	game_update_button = menu_button(actions, "Update available", reload_game, true)
@@ -1321,6 +1399,7 @@ func on_community_result(result: Dictionary) -> void:
 		community_selected = entry
 		refresh_maps()
 		maps.select(maps.item_count - 1)
+		refresh_map_preview()
 		save_match_setup()
 		if is_instance_valid(community_dialog):
 			community_dialog.queue_free()
@@ -1380,6 +1459,7 @@ func select_saved_map(title: String) -> void:
 	for index in range(3, maps.item_count):
 		if maps.get_item_metadata(index) == "local:" + title:
 			maps.select(index)
+			refresh_map_preview()
 			save_match_setup()
 			break
 

@@ -104,6 +104,7 @@ const FALL_WARNING_DROP := FALL_STORY * 2.0 - 0.1
 var primary_id := -1
 var ammo_store := {}
 var map_id := 0
+var menu_preview := false
 var outfit_color := Color("#63774b")
 var custom_layout: Dictionary = {}
 var arena_edge := ARENA_EDGE
@@ -231,6 +232,9 @@ func bot_sight_limit(target: Vector3) -> float:
 	return CONDITIONS.sight_limit(time_of_day, weather, illuminated)
 
 func _ready() -> void:
+	if menu_preview:
+		build_map_geometry()
+		return
 	for action in gameplay_keys:
 		control_labels[action] = KEY_BINDINGS.key_name(gameplay_keys[action]) if gameplay_keys[action] != KEY_NONE else ""
 	keyboard_hud = "%s/%s/%s/%s move   %s crouch   %s jump   %s door   %s fire   %s aim   %s menu" % [
@@ -247,52 +251,7 @@ func _ready() -> void:
 	add_child(world)
 	add_child(weather_sun)
 
-	if map_id > URBAN_MAP:
-		arena_edge = MAP_LAYOUT.SIZES[MAP_LAYOUT.size_index(custom_layout)] * 0.5
-		active_outline = MAP_LAYOUT.border_of(custom_layout)
-	elif map_id == URBAN_MAP:
-		active_outline = urban_footprint()
-	var width := arena_edge * 2.0
-	box(Vector3(0, -0.25, 0), Vector3(width, 0.5, width), Color("#30363a") if not active_outline.is_empty() else Color("#485842"))
-	for side in [-1, 1]:
-		if active_outline.is_empty():
-			box(Vector3(side * arena_edge, 1.5, 0), Vector3(0.5, 3, width), Color("#323e43"))
-			box(Vector3(0, 1.5, side * arena_edge), Vector3(width, 3, 0.5), Color("#323e43"))
-		if map_id != 0:
-			continue
-		for z in [-16, -6, 5, 14]:
-			box(Vector3(side * 13, 0.65, z), Vector3(3, 1.3, 1), Color("#a17443"))
-	if map_id == 0:
-		for side in [-1, 1]:
-			for z in [-33, -22, 1, 21, 33]:
-				box(Vector3(side * 34, 0.7, z), Vector3(4, 1.4, 1.3), Color("#a17443"))
-			for z in [-27, -12, 15, 28]:
-				box(Vector3(side * 24, 0.65, z), Vector3(2.4, 1.3, 2.4), Color("#647984"))
-			for z in [-39, 25, 39]:
-				box(Vector3(side * 9, 0.65, z), Vector3(3.5, 1.3, 1.2), Color("#a17443"))
-		build_field_day()
-	elif map_id == URBAN_MAP:
-		build_urban_arena()
-	elif map_id > URBAN_MAP and MAP_LAYOUT.is_v2(custom_layout):
-		if not active_outline.is_empty():
-			var border := URBAN_BORDER.new()
-			add_child(border)
-			border.generate_border(self, active_outline)
-			border.draw_footprint(active_outline)
-		set_meta("daylight", time_of_day)
-		for entity in custom_layout.get("objects", []):
-			if entity.get("k") == "pond":
-				pond_outlines.append(PONDS.outline(entity))
-		MAP_LAYOUT.new().build(self, custom_layout)
-	elif map_id > URBAN_MAP:
-		for cell in custom_layout:
-			var coordinates := String(cell).split(",")
-			if coordinates.size() != 2 or not coordinates[0].is_valid_int() or not coordinates[1].is_valid_int():
-				continue
-			var x := coordinates[0].to_int()
-			var z := coordinates[1].to_int()
-			if absi(x) <= 20 and absi(z) <= 16:
-				STREET_PROPS.new().place_cell(self, Vector2(x, z), custom_layout[cell])
+	build_map_geometry()
 
 	if online_client == null and map_id <= URBAN_MAP and time_of_day == 2:
 		var props := STREET_PROPS.new()
@@ -379,6 +338,55 @@ func _ready() -> void:
 	start_match()
 	if not mobile_mode and not OS.has_feature("web") and DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func build_map_geometry() -> void:
+	if map_id > URBAN_MAP:
+		arena_edge = MAP_LAYOUT.SIZES[MAP_LAYOUT.size_index(custom_layout)] * 0.5
+		active_outline = MAP_LAYOUT.border_of(custom_layout)
+	elif map_id == URBAN_MAP:
+		active_outline = urban_footprint()
+	var width := arena_edge * 2.0
+	box(Vector3(0, -0.25, 0), Vector3(width, 0.5, width), Color("#30363a") if not active_outline.is_empty() else Color("#485842"))
+	for side in [-1, 1]:
+		if active_outline.is_empty():
+			box(Vector3(side * arena_edge, 1.5, 0), Vector3(0.5, 3, width), Color("#323e43"))
+			box(Vector3(0, 1.5, side * arena_edge), Vector3(width, 3, 0.5), Color("#323e43"))
+		if map_id != 0:
+			continue
+		for z in [-16, -6, 5, 14]:
+			box(Vector3(side * 13, 0.65, z), Vector3(3, 1.3, 1), Color("#a17443"))
+	if map_id == 0:
+		for side in [-1, 1]:
+			for z in [-33, -22, 1, 21, 33]:
+				box(Vector3(side * 34, 0.7, z), Vector3(4, 1.4, 1.3), Color("#a17443"))
+			for z in [-27, -12, 15, 28]:
+				box(Vector3(side * 24, 0.65, z), Vector3(2.4, 1.3, 2.4), Color("#647984"))
+			for z in [-39, 25, 39]:
+				box(Vector3(side * 9, 0.65, z), Vector3(3.5, 1.3, 1.2), Color("#a17443"))
+		build_field_day()
+	elif map_id == URBAN_MAP:
+		build_urban_arena()
+	elif map_id > URBAN_MAP and MAP_LAYOUT.is_v2(custom_layout):
+		if not active_outline.is_empty():
+			var border := URBAN_BORDER.new()
+			add_child(border)
+			border.generate_border(self, active_outline)
+			border.draw_footprint(active_outline)
+		set_meta("daylight", time_of_day)
+		for entity in custom_layout.get("objects", []):
+			if entity.get("k") == "pond":
+				pond_outlines.append(PONDS.outline(entity))
+		MAP_LAYOUT.new().build(self, custom_layout)
+	elif map_id > URBAN_MAP:
+		for cell in custom_layout:
+			var coordinates := String(cell).split(",")
+			if coordinates.size() != 2 or not coordinates[0].is_valid_int() or not coordinates[1].is_valid_int():
+				continue
+			var x := coordinates[0].to_int()
+			var z := coordinates[1].to_int()
+			if absi(x) <= 20 and absi(z) <= 16:
+				STREET_PROPS.new().place_cell(self, Vector2(x, z), custom_layout[cell])
+
 
 func actor(point: Vector3, is_bot: bool = false, team: int = 0, skin: int = 0) -> CharacterBody3D:
 	var body := CharacterBody3D.new()
