@@ -8,20 +8,22 @@ const STAIR_WIDTH := 1.8
 const STAIR_WALL := 0.12
 const STAIR_GUARD := 1.0 # wall height above the upper floor
 const WINDOW_BARRIER := 1 << 19
-const WALL_IDS := ["build_wall", "build_doorway", "build_window", "build_collapsed"]
+const WALL_IDS := ["build_wall", "build_wall_brick", "build_wall_plaster", "build_wall_wood", "build_wall_tile", "build_doorway", "build_window", "build_collapsed"]
 
+const FURNITURE_ASSETS := preload("res://furniture_assets.gd")
 const FURNITURE := {
 	"old_sofa": "Torn sofa", "old_chair": "Worn armchair", "old_table": "Broken dining table",
 	"old_dining_chair": "Damaged dining chair", "old_bed": "Damaged bed frame",
 	"old_dresser": "Dresser with missing drawers", "old_bookshelf": "Leaning bookshelf",
 	"old_cabinet": "Dented kitchen cabinet",
+	"wood_desk": "Wood desk", "wood_bench": "Wood bench", "wood_tall_cabinet": "Tall wooden cabinet", "wood_shelf": "Wood shelving",
 }
 const LABELS := {
 	"grass_tile": "Grass patch (4 × 4 m)", "dirt_tile": "Dirt patch (4 × 4 m)",
 	"rubble_tile": "Rubble patch (4 × 4 m)",
 	"tree_sapling": "Small sapling", "tree_birch": "Birch", "tree_maple": "Maple",
 	"tree_pine": "Tall pine", "tree_oak": "Large oak",
-	"build_wall": "Wall (4 m)", "build_doorway": "Open doorway",
+	"build_wall": "Wall (4 m)", "build_wall_brick": "Worn brick wall", "build_wall_plaster": "Weathered plaster wall", "build_wall_wood": "Wood panel wall", "build_wall_tile": "Ceramic wall", "build_doorway": "Open doorway",
 	"build_window": "Open window wall", "build_collapsed": "Partially collapsed brick wall",
 	"build_straight_stairs": "Straight stairs (one story)", "build_l_stairs": "L-shaped stairs (one story)",
 	"build_ramp": "Ramp (one story)",
@@ -44,6 +46,11 @@ static func build(id: String, width := 4.0) -> Node3D:
 				block(root, Vector3(x, 0.037, z), Vector3(0.14 + index % 4 * 0.045, height, 0.12 + index % 3 * 0.05), palette.lightened(index % 3 * 0.075), false)
 		"build_wall":
 			block(root, Vector3(0, STORY_HEIGHT / 2, 0), Vector3(width, STORY_HEIGHT, 0.24), Color("#947a66"), true, true)
+		"build_wall_brick","build_wall_plaster","build_wall_wood","build_wall_tile":
+			var styles := {"build_wall_brick":[Color("#8f6050"),1],"build_wall_plaster":[Color("#a4a092"),2],"build_wall_wood":[Color("#78614e"),3],"build_wall_tile":[Color("#aaa79b"),4]}
+			block(root,Vector3(0,STORY_HEIGHT/2,0),Vector3(width,STORY_HEIGHT,.24),styles[id][0],true,true)
+			for mesh in root.find_children("*","MeshInstance3D",true,false):
+				mesh.material_override.set_shader_parameter("surface_style",styles[id][1])
 		"build_doorway", "build_window":
 			build_open_wall(root, id, width)
 		"build_collapsed":
@@ -305,6 +312,8 @@ static func build_oak(root: StaticBody3D) -> void:
 		foliage.add_child(collider)
 
 static func build_furniture(root: StaticBody3D, id: String) -> void:
+	if FURNITURE_ASSETS.build(root,id):
+		return
 	var wood := Color("#625044")
 	var fabric := Color("#6e574e")
 	var dark := Color("#372d29")

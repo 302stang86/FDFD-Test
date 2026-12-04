@@ -3,10 +3,17 @@ extends RefCounted
 const SIZE := 128
 const OPTIONS := {
 	"fill": ["dirt", "asphalt", "gravel"],
-	"floor": ["concrete", "wood", "checker", "blue_concrete", "terrazzo"],
-	"roof": ["tar", "steel", "blue_metal"],
+	"floor": ["concrete", "wood", "checker", "blue_concrete", "terrazzo", "marble", "stone_tile", "carpet", "dark_parquet", "cream_tile"],
+	"roof": ["tar", "steel", "blue_metal", "aged_concrete", "rust_metal"],
 }
 const PRESETS := {
+	"marble": ["Weathered marble", "#797872", "#d0c9bb", 2.0],
+	"stone_tile": ["Rough stone tile", "#494b47", "#9e9a89", 2.0],
+	"carpet": ["Worn charcoal carpet", "#353b3e", "#71716b", 1.5],
+	"dark_parquet": ["Dark parquet", "#392b23", "#8d735d", 2.4],
+	"cream_tile": ["Cream ceramic tile", "#9b8c77", "#d9d2c2", 1.6],
+	"aged_concrete": ["Weathered concrete roof", "#5f605b", "#a7a294", 2.5],
+	"rust_metal": ["Rust-stained metal", "#55443a", "#a58b70", 2.4],
 	"dirt": ["Packed dirt", "#76604b", "#a28c6f", 2.0],
 	"asphalt": ["Cracked asphalt", "#44494d", "#73787b", 2.4],
 	"gravel": ["Mixed gravel", "#575350", "#a2a09a", 1.7],
@@ -58,16 +65,22 @@ static func texture(id: String) -> ImageTexture:
 					value -= 0.55 * (1.0 - smoothstep(0.018, 0.12, crack))
 				"gravel", "terrazzo":
 					value += 0.38 if detail > 0.16 else -0.15
-				"concrete", "blue_concrete":
+				"concrete", "blue_concrete", "stone_tile", "cream_tile", "aged_concrete":
 					if minf(fposmod(uv.x, 0.5), fposmod(uv.y, 0.5)) < 0.014:
 						value *= 0.32
-				"wood":
+				"wood", "dark_parquet":
 					var board := floori(uv.y * 8.0)
 					value += 0.5 * periodic_noise(noise, uv, Vector2(3, 76)) + (board % 3 - 1) * 0.11
 					if fposmod(uv.y, 0.125) < 0.014:
 						value *= 0.19
 				"checker":
 					value = 0.16 + detail * 0.15 + speck if (floori(uv.x * 4.0) + floori(uv.y * 4.0)) % 2 == 0 else 0.82 + detail * 0.15 + speck
+				"marble":
+					value += 0.35 * sin(TAU*(uv.x*2.0+uv.y*3.0+ broad*.55))
+				"carpet":
+					value += speck * 0.6 + .12*sin(TAU*uv.x*32.0)*sin(TAU*uv.y*32.0)
+				"rust_metal":
+					value += .28*sin(TAU*uv.x*8.0)+broad*.4
 				"tar":
 					if fposmod(uv.y, 0.25) < 0.016:
 						value *= 0.28

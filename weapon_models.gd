@@ -143,6 +143,8 @@ static func disc(parent: Node3D, center: Vector3, radius: float, material: Mater
 # Build the weapon for kind and return the muzzle position and the sight-line height.
 static func build(root: Node3D, kind: int, accent: Color) -> Dictionary:
 	var m := palette(accent, kind >= 3)
+	var imported := imported_marker(root,kind,m)
+	if not imported.is_empty(): return imported
 	match kind:
 		0: return rifle(root, m, false, false)
 		1: return sniper(root, m, false)
@@ -152,6 +154,23 @@ static func build(root: Node3D, kind: int, accent: Color) -> Dictionary:
 		5: return shotgun(root, m)
 		6: return sniper(root, m, true)
 		_: return pistol(root, m)
+
+# Static, textured paintball-marker visuals adapted from the supplied retro pack.
+# Existing recoil, reload, fire modes, muzzle effects and gloved hands remain authoritative.
+static func imported_marker(root: Node3D,kind:int,m:Dictionary) -> Dictionary:
+	var variants := {0:["rifle",-.694,.07],3:["smg",-.506,.049],4:["carbine",-.564,.06],5:["shotgun",-.644,.035],7:["pistol",-.206,.035]}
+	if not variants.has(kind): return {}
+	var spec: Array = variants[kind]
+	var scene := load("res://assets/models/markers_imported/%s.glb" % spec[0]) as PackedScene
+	if scene == null: return {}
+	var model := scene.instantiate() as Node3D
+	root.add_child(model)
+	# Bright paint-marker identification ring; the paintball simulation is unchanged.
+	var muzzle_z:float=spec[1]
+	tube(root,Vector3(0,0,muzzle_z+.012),Vector3(0,0,muzzle_z+.028),.014,.014,m.furniture,12)
+	if kind in [0,4]: magazine(root,m,-.075,.115,.03,.022,m.metal)
+	elif kind == 3: magazine(root,m,-.1,.17,.045,.017,m.metal)
+	return {"muzzle":Vector3(0,0,muzzle_z),"sight":float(spec[2])}
 
 static func pistol_grip(root: Node3D, m: Dictionary, z: float, material: Material, trigger_z := -0.03) -> void:
 	loft(root, [S(z - 0.012, -0.045, 0.0165, 0.021), S(z + 0.004, -0.11, 0.0185, 0.0215), S(z + 0.02, -0.175, 0.0175, 0.0225)], material, 0.7)

@@ -25,8 +25,8 @@ const OUTLINE_LABELS := {"draw_floor": "Draw custom floor", "draw_roof": "Draw c
 const URBAN_BORDER := preload("res://urban_border.gd")
 var categories := {
 	"Terrain & trees": ["draw_pond", "draw_fill", "shore_grass", "shore_reeds", "shore_flowers", "grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak"],
-	"Building pieces": ["build_wall", "build_doorway", "build_window", "build_collapsed", "draw_floor", "draw_roof", "build_floor", "build_roof", "build_straight_stairs", "build_l_stairs", "build_ramp"],
-	"Cover & barriers": ["crate", "brick_wall_low", "concrete_wall_tall", "jersey_barrier", "crowd_barricade", "bollard", "wood_fence", "chain_link_fence", "sawhorse", "barrel", "traffic_cone", "rubble_heap"],
+	"Building pieces": ["build_wall", "build_wall_brick", "build_wall_plaster", "build_wall_wood", "build_wall_tile", "build_doorway", "build_window", "build_collapsed", "draw_floor", "draw_roof", "build_floor", "build_roof", "build_straight_stairs", "build_l_stairs", "build_ramp"],
+	"Cover & barriers": ["crate", "brick_wall_low", "concrete_wall_tall", "jersey_barrier", "crowd_barricade", "bollard", "wood_fence", "chain_link_fence", "sawhorse", "barrel", "traffic_cone", "rubble_heap", "jersey_dirty", "jersey_broken_center", "jersey_broken_edge", "construction_cone", "cone_square", "security_bollard", "concrete_bollard", "type2_barrier", "type3_barrier", "type3_broken"],
 	"Vehicles": ["sedan", "pickup", "box_truck", "car_wreck", "flatbed", "box_truck_climb", "fire_truck", "tow_truck", "dump_truck", "police_car", "suv", "armored_truck"],
 	"Alley & industrial": ["dumpster", "pallet_stack", "box_pile", "transformer_box", "generator", "ac_chiller", "material_bin", "cable_spools", "water_tank", "scaffold_tower"],
 	"Street furniture": ["hydrant", "trash_can", "bench", "planter", "hedge", "bus_stop", "vending_climb", "billboard", "gazebo", "fire_escape"],

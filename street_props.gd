@@ -42,6 +42,16 @@ const DIMS := {
 	"trash_can": [Vector3(0.5, 0.95, 0.5), true],
 	"bench": [Vector3(0.6, 0.9, 1.8), false],
 	"transformer_box": [Vector3(1.3, 1.2, 1.3), true],
+	"jersey_dirty": [Vector3(.814,1.136,2.479),true],
+	"jersey_broken_center": [Vector3(.814,1.136,2.479),true],
+	"jersey_broken_edge": [Vector3(.814,1.136,2.479),true],
+	"construction_cone": [Vector3(.63,.76,.728),false],
+	"cone_square": [Vector3(.4,.566,.4),false],
+	"security_bollard": [Vector3(.432,.748,.443),true],
+	"concrete_bollard": [Vector3(.429,1.297,.429),true],
+	"type2_barrier": [Vector3(.713,1.192,.796),true],
+	"type3_barrier": [Vector3(.967,1.508,2.183),true],
+	"type3_broken": [Vector3(.967,1.494,2.197),true],
 }
 
 # [model, x, z, yaw in degrees]
@@ -72,6 +82,9 @@ const LAYOUT := [
 
 # Names shown in the map editor, in palette order, with a short label for the grid button.
 const LABELS := {
+	"jersey_dirty": ["Dirty Jersey barrier","JD"], "jersey_broken_center": ["Broken center Jersey barrier","JC"], "jersey_broken_edge": ["Broken edge Jersey barrier","JE"],
+	"construction_cone": ["Construction cone","CC"], "cone_square": ["Square traffic cone","TC"], "security_bollard": ["Security bollard","SB"], "concrete_bollard": ["Concrete bollard","CB"],
+	"type2_barrier": ["Type II construction barricade","T2"], "type3_barrier": ["Type III construction barricade","T3"], "type3_broken": ["Broken Type III barricade","TB"],
 	"crate": ["Crate (cover block)", "■"], "brick_wall_low": ["Low brick wall", "BW"], "concrete_wall_tall": ["Tall concrete wall", "CW"],
 	"jersey_barrier": ["Jersey barrier", "JB"], "crowd_barricade": ["Crowd barricade", "CB"], "bollard": ["Bollard", "bo"],
 	"sedan": ["Sedan", "SD"], "pickup": ["Pickup truck", "PU"], "box_truck": ["Box truck", "BT"],
@@ -257,7 +270,7 @@ func place_basic(arena: Node3D, name: String, at: Vector2, yaw: float) -> Node3D
 	var body := StaticBody3D.new()
 	body.position = Vector3(at.x, 0.0, at.y)
 	body.rotation.y = yaw
-	if info[1]:
+	if info[1] and name not in ["jersey_broken_center","jersey_broken_edge","type3_broken"]:
 		var size: Vector3 = info[0]
 		var shape := BoxShape3D.new()
 		shape.size = size
@@ -266,7 +279,12 @@ func place_basic(arena: Node3D, name: String, at: Vector2, yaw: float) -> Node3D
 		collider.position.y = size.y * 0.5
 		body.add_child(collider)
 	if scene != null:
-		body.add_child(scene.instantiate())
+		var model := scene.instantiate() as Node3D
+		body.add_child(model)
+		if name in ["jersey_dirty","jersey_broken_center","jersey_broken_edge","construction_cone","cone_square","security_bollard","concrete_bollard","type2_barrier","type3_barrier","type3_broken"]:
+			fit_barrier_visual(model, info[0], name.begins_with("jersey_") or name.begins_with("type"))
+			if name in ["jersey_broken_center","jersey_broken_edge","type3_broken"]:
+				add_broken_barrier_collision(body,model)
 	else: # crate: the original plain block
 		var block := MeshInstance3D.new()
 		var mesh := BoxMesh.new()
@@ -281,6 +299,43 @@ func place_basic(arena: Node3D, name: String, at: Vector2, yaw: float) -> Node3D
 	return body
 
 # One editor cell: value is `true` (older saves: a crate) or "id" / "id:degrees".
+func add_broken_barrier_collision(body:StaticBody3D,model:Node3D) -> void:
+	var meshes := model.find_children("*","MeshInstance3D",true,false)
+	if model is MeshInstance3D: meshes.push_front(model)
+	for node in meshes:
+		var mesh:=node as MeshInstance3D
+		if mesh.mesh == null:continue
+		var transform:=mesh.transform
+		var parent:=mesh.get_parent()
+		while parent != body and parent != null:
+			if parent is Node3D:transform=parent.transform*transform
+			parent=parent.get_parent()
+		var collider:=CollisionShape3D.new()
+		collider.shape=mesh.mesh.create_trimesh_shape()
+		collider.transform=transform
+		body.add_child(collider)
+
+func fit_barrier_visual(model: Node3D,target: Vector3,rotate_model: bool) -> void:
+	# compute local bounds without needing the prop to be inside the scene tree
+	var bounds := AABB()
+	var first := true
+	var meshes := model.find_children("*","MeshInstance3D",true,false)
+	if model is MeshInstance3D: meshes.push_front(model)
+	for node in meshes:
+		var t: Transform3D = node.transform
+		var parent = node.get_parent()
+		while parent != model and parent != null:
+			if parent is Node3D:t=parent.transform*t
+			parent=parent.get_parent()
+		if node == model:t=Transform3D.IDENTITY
+		var b: AABB = t*node.get_aabb()
+		bounds=b if first else bounds.merge(b); first=false
+	if first:return
+	var basis := Basis(Vector3.UP,PI/2.0) if rotate_model else Basis.IDENTITY
+	var turned := Transform3D(basis,Vector3.ZERO)*bounds
+	var scale_factor := target/turned.size
+	model.transform=Transform3D(Basis.from_scale(scale_factor)*basis,-Vector3(turned.get_center().x,turned.position.y,turned.get_center().z)*scale_factor)
+
 func place_cell(arena: Node3D, cell: Vector2, value) -> void:
 	var id := "crate"
 	var yaw := 0.0
