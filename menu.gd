@@ -48,6 +48,11 @@ var map_preview_camera: Camera3D
 var map_preview_model: Node3D
 var map_preview_label: Label
 var map_preview_angle := 0.65
+var map_preview_window: Window
+var large_preview: SubViewport
+var large_preview_camera: Camera3D
+var large_preview_zoom := 1.0
+var large_preview_zoom_label: Label
 var mode_picker: OptionButton
 var ruleset_picker: OptionButton
 var daylight_picker: OptionButton
@@ -935,6 +940,101 @@ func build_map_preview(parent: Control) -> void:
 	map_preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_button(controls, "›", turn_map_preview.bind(1))
 	view.resized.connect(position_map_preview)
+	menu_button(parent, "Preview", open_large_map_preview, true)
+
+# Share the geometry with the small preview, but give the modal its own camera.
+func open_large_map_preview() -> void:
+	if not is_instance_valid(map_preview_model):
+		refresh_map_preview()
+	if not is_instance_valid(map_preview_model):
+		return
+	if is_instance_valid(map_preview_window):
+		return
+	large_preview_zoom = 1.0
+	map_preview_window = Window.new()
+	map_preview_window.title = "Map preview — " + maps.get_item_text(maps.selected)
+	map_preview_window.transient = true
+	map_preview_window.exclusive = true
+	map_preview_window.unresizable = true
+	map_preview_window.theme = theme
+	map_preview_window.close_requested.connect(close_large_map_preview)
+	add_child(map_preview_window)
+	var shell := PanelContainer.new()
+	map_preview_window.add_child(shell)
+	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 8)
+	shell.add_child(content)
+	var view := SubViewportContainer.new()
+	view.stretch = true
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.mouse_filter = Control.MOUSE_FILTER_STOP
+	content.add_child(view)
+	large_preview = SubViewport.new()
+	large_preview.world_3d = map_preview.find_world_3d()
+	large_preview.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	view.add_child(large_preview)
+	large_preview_camera = Camera3D.new()
+	large_preview_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	large_preview_camera.far = 500.0
+	large_preview.add_child(large_preview_camera)
+	large_preview_camera.make_current()
+	view.resized.connect(position_large_map_preview)
+	view.gui_input.connect(large_map_preview_input)
+	var controls := HBoxContainer.new()
+	controls.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_child(controls)
+	menu_button(controls, "‹", turn_map_preview.bind(-1))
+	menu_button(controls, "›", turn_map_preview.bind(1))
+	menu_button(controls, "−", zoom_large_map_preview.bind(1.0 / 1.25))
+	large_preview_zoom_label = heading(controls, "100%", 16, Color("#dfe5ff"))
+	menu_button(controls, "+", zoom_large_map_preview.bind(1.25))
+	menu_button(controls, "Reset", reset_large_map_preview)
+	menu_button(controls, "Close", close_large_map_preview)
+	var available := get_viewport_rect().size
+	map_preview_window.popup_centered(Vector2i(minf(1100.0, available.x * 0.94), minf(760.0, available.y * 0.85)))
+	position_large_map_preview()
+
+func close_large_map_preview() -> void:
+	if is_instance_valid(map_preview_window):
+		map_preview_window.hide()
+		map_preview_window.queue_free()
+	map_preview_window = null
+	large_preview = null
+	large_preview_camera = null
+
+func reset_large_map_preview() -> void:
+	map_preview_angle = 0.65
+	large_preview_zoom = 1.0
+	position_map_preview()
+
+func zoom_large_map_preview(factor: float) -> void:
+	large_preview_zoom = clampf(large_preview_zoom * factor, 0.75, 5.0)
+	position_large_map_preview()
+
+func large_map_preview_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom_large_map_preview(1.25)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom_large_map_preview(1.0 / 1.25)
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		map_preview_angle -= event.relative.x * 0.012
+		position_map_preview()
+	elif event is InputEventScreenDrag:
+		map_preview_angle -= event.relative.x * 0.012
+		position_map_preview()
+
+func position_large_map_preview() -> void:
+	if not is_instance_valid(large_preview_camera) or not is_instance_valid(map_preview_model):
+		return
+	var edge: float = map_preview_model.arena_edge
+	var aspect := float(large_preview.size.x) / maxf(float(large_preview.size.y), 1.0)
+	large_preview_camera.size = edge * 3.1 * maxf(1.0, 1.0 / aspect) / large_preview_zoom
+	large_preview_camera.position = Vector3(sin(map_preview_angle), 1.15, cos(map_preview_angle)) * edge * 2.5
+	large_preview_camera.look_at(Vector3(0, 2, 0))
+	if is_instance_valid(large_preview_zoom_label):
+		large_preview_zoom_label.text = "%d%%" % roundi(large_preview_zoom * 100.0)
 
 func turn_map_preview(direction: int) -> void:
 	map_preview_angle += float(direction) * PI / 4.0
@@ -948,6 +1048,7 @@ func position_map_preview() -> void:
 	map_preview_camera.size = edge * 3.35 * maxf(1.0, 1.0 / aspect)
 	map_preview_camera.position = Vector3(sin(map_preview_angle), 1.15, cos(map_preview_angle)) * edge * 2.5
 	map_preview_camera.look_at(Vector3(0, 2, 0))
+	position_large_map_preview()
 
 func refresh_map_preview() -> void:
 	if map_preview == null or maps.selected < 0 or active_drawer != "Arena":
