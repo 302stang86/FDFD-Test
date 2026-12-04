@@ -24,6 +24,12 @@ const DIMS := {
 	"sedan": [Vector3(1.8, 1.45, 4.4), true],
 	"pickup": [Vector3(2.0, 1.8, 5.4), true],
 	"box_truck": [Vector3(2.4, 3.1, 6.5), true],
+	"fire_truck": [Vector3(2.8, 3.1, 7.135), true],
+	"tow_truck": [Vector3(2.689, 3.239, 7.91), true],
+	"dump_truck": [Vector3(2.945, 3.195, 8.263), true],
+	"police_car": [Vector3(1.956, 1.819, 5.085), true],
+	"suv": [Vector3(1.947, 1.908, 4.69), true],
+	"armored_truck": [Vector3(2.668, 2.925, 6.393), true],
 	"dumpster": [Vector3(1.4, 1.3, 2.0), true],
 	"pallet_stack": [Vector3(0.85, 0.7, 1.2), true],
 	"box_pile": [Vector3(1.2, 0.95, 1.2), true],
@@ -68,7 +74,10 @@ const LAYOUT := [
 const LABELS := {
 	"crate": ["Crate (cover block)", "■"], "brick_wall_low": ["Low brick wall", "BW"], "concrete_wall_tall": ["Tall concrete wall", "CW"],
 	"jersey_barrier": ["Jersey barrier", "JB"], "crowd_barricade": ["Crowd barricade", "CB"], "bollard": ["Bollard", "bo"],
-	"sedan": ["Sedan", "SD"], "pickup": ["Pickup truck", "PU"], "box_truck": ["Box truck", "BT"], "car_wreck": ["Car wreck", "CR"],
+	"sedan": ["Sedan", "SD"], "pickup": ["Pickup truck", "PU"], "box_truck": ["Box truck", "BT"],
+	"fire_truck": ["Fire truck", "FT"], "tow_truck": ["Tow truck", "TW"],
+	"dump_truck": ["Dump truck", "DT"], "police_car": ["Police car", "PC"],
+	"suv": ["SUV", "SUV"], "armored_truck": ["Armored truck", "AT"], "car_wreck": ["Car wreck", "CR"],
 	"dumpster": ["Dumpster", "DM"], "pallet_stack": ["Pallet stack", "PL"], "box_pile": ["Cardboard boxes", "BX"],
 	"traffic_cone": ["Traffic cone", "tc"], "barrel": ["Barrel", "BA"], "sawhorse": ["Sawhorse", "SH"], "hedge": ["Hedge", "HG"],
 	"planter": ["Planter", "PT"], "hydrant": ["Fire hydrant", "FH"], "trash_can": ["Trash can", "TC"], "bench": ["Bench", "BN"],
@@ -106,8 +115,8 @@ static func catalog() -> Array:
 # Climbable props (ladder up to a standable top). parts: [kind, centre, size]; "cyl" size is (radius, height, radius).
 # ladder: face point (x, z) the ladder is on, outward normal (x, z), and the top height.
 const CLIMB := {
-	"box_truck_climb": {"label": ["Box truck (climbable)", "TK"], "path": "box_truck_climb", "top": 2.8, "at": Vector2(0, 2.85), "n": Vector2(0, 1),
-		"parts": [["box", Vector3(0, 1.75, 0.5), Vector3(2.4, 2.1, 4.7)], ["box", Vector3(0, 1.0, -2.3), Vector3(2.3, 2.0, 1.6)], ["box", Vector3(0, 0.35, 0), Vector3(2.3, 0.7, 6.5)]]},
+	"box_truck_climb": {"label": ["Box truck (climbable)", "TK"], "path": "box_truck_climb", "top": 2.8, "at": Vector2(0, 3.25), "n": Vector2(0, 1),
+		"parts": [["box", Vector3(0, 1.4, 0), Vector3(2.4, 2.8, 6.5)]]},
 	"container_20ft": {"label": ["Shipping container 20ft", "C2"], "top": 2.6, "at": Vector2(0, 3.03), "n": Vector2(0, 1),
 		"parts": [["box", Vector3(0, 1.3, 0), Vector3(2.44, 2.6, 6.06)]]},
 	"container_40ft": {"label": ["Shipping container 40ft", "C4"], "top": 2.6, "at": Vector2(0, 6.095), "n": Vector2(0, 1),
@@ -241,7 +250,7 @@ func place(arena: Node3D, name: String, at: Vector2, yaw: float, height: float =
 	return node
 
 func place_basic(arena: Node3D, name: String, at: Vector2, yaw: float) -> Node3D:
-	var scene := scene_for(name) if name != "crate" else null
+	var scene := scene_for(name)
 	if scene == null and name != "crate":
 		return null
 	var info: Array = DIMS[name]

@@ -137,7 +137,7 @@ func prop_offset(entity: Dictionary) -> float:
 	return height_at(Vector2(entity.get("x",0),entity.get("z",0)))
 
 func prop_rotation(entity: Dictionary, rotation: Vector3) -> Vector3:
-	if String(entity.get("id")) not in ["sedan","pickup","box_truck","car_wreck","flatbed"] or entity.get("on_floor",false) or float(entity.get("y",0)) >= 2.5:
+	if String(entity.get("id")) not in ["sedan","pickup","box_truck","car_wreck","flatbed","fire_truck","tow_truck","dump_truck","police_car","suv","armored_truck"] or entity.get("on_floor",false) or float(entity.get("y",0)) >= 2.5:
 		return rotation
 	var p := Vector2(entity.get("x",0),entity.get("z",0))
 	var forward := Vector2(0,1).rotated(-rotation.y)
