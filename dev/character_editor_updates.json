@@ -138,5 +138,9 @@
   [
     "Start over with a blank mannequin? Saved keyframes will be cleared.",
     "Start a new mannequin? Save your current edits as a profile draft first."
+  ],
+  [
+    "  add(body,H_('Body presets'));",
+    "  add(body,H_('Body presets'));\n  const lab=mkEl('a','btn','Open CC0 Base Character Lab ↗');\n  lab.href='https://302stang86.github.io/FDFD-Test/dev/base_characters/';lab.target='_blank';lab.rel='noopener noreferrer';\n  body.appendChild(lab);\n  body.appendChild(mkEl('div','sub','Experimental male/female rig inspection. Existing wardrobe and roster remain on the compatible Field Day rig.'));"
   ]
 ]

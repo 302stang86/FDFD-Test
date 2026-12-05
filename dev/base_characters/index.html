@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FDFD Test • Base Character Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10162c;color:#eef3ff;font:16px system-ui}main{display:grid;grid-template-columns:minmax(230px,300px) 1fr;min-height:100dvh}aside{padding:20px;background:#202b47}h1{font-size:22px;margin:0 0 12px}p{line-height:1.45;color:#c7d1e8}label{display:block;margin:16px 0 5px}select,button,input{font:inherit;width:100%;min-height:44px}select,button{background:#344366;color:white;border:1px solid #7585a5;border-radius:8px;padding:8px}button{cursor:pointer;margin-top:12px}a{color:#8fe6ff}#view{min-height:420px;height:100dvh;position:relative}canvas{display:block;width:100%;height:100%;touch-action:none}#status{font-size:14px;white-space:pre-line}small{display:block;color:#becbe4}@media(max-width:650px){main{display:flex;flex-direction:column}#view{height:65dvh;order:-1;min-height:300px}}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script></head>
+<body><main><aside><h1>Base character lab</h1><small>FDFD TEST ONLY · Quaternius CC0</small><p>Inspect the imported rig before adapting clothing and gameplay animations. This preview cannot alter the roster or export a gameplay character.</p>
+<label for="base">Base model</label><select id="base"><option value="male">Male</option><option value="female">Female</option></select>
+<label for="height">Preview height</label><select id="height"><option value="1.60">5 ft 3 in</option><option value="1.75" selected>5 ft 9 in</option><option value="1.88">6 ft 2 in</option></select>
+<label for="pose">Rig check</label><select id="pose"><option value="rest">Bind pose</option><option value="arms">Arm bend</option><option value="stance">Leg bend</option></select>
+<label><input id="rig" type="checkbox" style="width:20px;min-height:20px;vertical-align:middle"> Show skeleton</label>
+<button id="reset">Reset camera</button><p id="status" role="status" aria-live="polite">Loading model…</p><small>Drag to orbit; scroll or pinch to zoom. Close this tab to return to the existing editor.</small></aside><section id="view" aria-label="Interactive character model"></section></main>
+<script>
+(() => {
+const $=id=>document.getElementById(id), status=$('status');
+if(!window.THREE || !THREE.GLTFLoader || !THREE.OrbitControls){status.textContent='3D libraries could not load. Refresh when connected.';return;}
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x141d34);
+let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true});}catch(e){status.textContent='WebGL unavailable.';return;}
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputEncoding=THREE.sRGBEncoding;$('view').append(renderer.domElement);
+const camera=new THREE.PerspectiveCamera(40,1,0.01,100),controls=new THREE.OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;controls.minDistance=1;controls.maxDistance=8;
+function resetCamera(){camera.position.set(2.4,1.65,3.8);controls.target.set(0,0.9,0);controls.update();} resetCamera();
+scene.add(new THREE.HemisphereLight(0xffffff,0x657287,1.6));const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(3,5,4);scene.add(light);
+scene.add(new THREE.GridHelper(8,16,0x7183a1,0x3b4964));
+let model,helper,rest=new Map(),byName=new Map(),serial=0,baseHeight=1;
+const loader=new THREE.GLTFLoader();
+function dispose(root){const textures=new Set();root.traverse(o=>{o.geometry?.dispose();if(o.material)for(const m of [].concat(o.material)){for(const v of Object.values(m))if(v?.isTexture)textures.add(v);m.dispose();}});textures.forEach(t=>t.dispose());}
+function resize(){const w=$('view').clientWidth,h=$('view').clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+new ResizeObserver(resize).observe($('view'));resize();
+function adjustHeight(){if(model)model.scale.setScalar(Number($('height').value)/baseHeight);}
+function rotateWorld(name,axis,angle){const b=byName.get(name);if(!b)return;b.parent.updateWorldMatrix(true,false);const q=b.parent.getWorldQuaternion(new THREE.Quaternion()).invert();axis.applyQuaternion(q);b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));}
+function pose(){for(const [b,q] of rest)b.quaternion.copy(q);if(!model)return;
+if($('pose').value==='arms'){rotateWorld('lowerarm_l',new THREE.Vector3(0,0,1),.65);rotateWorld('lowerarm_r',new THREE.Vector3(0,0,1),-.65);}
+if($('pose').value==='stance'){rotateWorld('thigh_l',new THREE.Vector3(1,0,0),-.35);rotateWorld('calf_l',new THREE.Vector3(1,0,0),.60);rotateWorld('thigh_r',new THREE.Vector3(1,0,0),.25);}
+}
+function load(){const token=++serial;status.textContent='Loading model…';loader.load($('base').value+'.gltf',g=>{
+if(token!==serial){dispose(g.scene);return;}if(helper){scene.remove(helper);helper.geometry.dispose();helper.material.dispose();helper=null;}if(model){scene.remove(model);dispose(model);}
+model=new THREE.Group();model.add(g.scene);scene.add(model);g.scene.updateMatrixWorld(true);
+const box=new THREE.Box3().setFromObject(g.scene),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
+baseHeight=size.y||1;g.scene.position.sub(new THREE.Vector3(center.x,box.min.y,center.z));
+rest=new Map();byName=new Map();let meshes=0,verts=0;g.scene.traverse(o=>{if(o.isBone){rest.set(o,o.quaternion.clone());byName.set(o.name,o);}if(o.isSkinnedMesh){meshes++;verts+=o.geometry.attributes.position.count;o.frustumCulled=false;}});
+adjustHeight();pose();helper=new THREE.SkeletonHelper(g.scene);helper.visible=$('rig').checked;scene.add(helper);
+status.textContent=rest.size+' bones · '+meshes+' skinned meshes\n'+verts.toLocaleString()+' vertices · '+g.animations.length+' supplied animation clips\nPreview only; wardrobe retargeting not yet enabled.';
+},undefined,()=>{if(token===serial)status.textContent='Unable to load selected model. Try again.';});}
+$('base').onchange=load;$('height').onchange=adjustHeight;$('pose').onchange=pose;$('rig').onchange=()=>{if(helper)helper.visible=$('rig').checked;};$('reset').onclick=resetCamera;
+renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera);});load();
+})();
+</script></body></html>
