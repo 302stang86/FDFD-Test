@@ -190,7 +190,7 @@ func build_world() -> void:
 	floor_mesh.mesh = editor_floor
 	floor_mesh.position.y = -0.25
 	var floor_material := StandardMaterial3D.new()
-	floor_material.albedo_color = Color("#485842")
+	floor_material.albedo_color = Color("#3e554a")
 	floor_mesh.material_override = floor_material
 	add_child(floor_mesh)
 	var grid := MeshInstance3D.new()
@@ -259,7 +259,7 @@ func rebuild_perimeter() -> void:
 	var extent := floori(map_half / 2.0)
 	for step in range(-extent, extent + 1):
 		var value := step * 2.0
-		editor_grid.surface_set_color(Color(1, 1, 1, 0.28 if step % 5 == 0 else 0.1))
+		editor_grid.surface_set_color(Color(0.70, 0.85, 0.88, 0.34 if step % 5 == 0 else 0.13))
 		if terrain_enabled:
 			for axis in range(-int(map_half),int(map_half)):
 				for v in [axis,axis+1]:
@@ -338,9 +338,11 @@ func apply_conditions() -> void:
 		for fixture in get_tree().get_nodes_in_group("map_fixtures"):
 			if layout_root.is_ancestor_of(fixture):
 				fixture.set_daylight(time_of_day)
+	overhead_environment.background_mode = Environment.BG_COLOR
+	overhead_environment.background_color = Color("#17232f")
 	overhead_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	overhead_environment.ambient_light_color = world_environment.ambient_light_color.lerp(Color.WHITE, 0.55)
-	overhead_environment.ambient_light_energy = maxf(0.68, world_environment.ambient_light_energy)
+	overhead_environment.ambient_light_energy = maxf(0.48, world_environment.ambient_light_energy * 0.72)
 	if daylight_picker != null:
 		daylight_picker.select(time_of_day)
 		weather_picker.select(weather)
@@ -367,23 +369,27 @@ func build_ui() -> void:
 	add_child(layer)
 	var root := Control.new()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = editor_theme()
 	layer.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# top bar
 	var top := PanelContainer.new()
 	root.add_child(top)
 	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top.add_theme_stylebox_override("panel", editor_style(Color("#172b40"),Color("#365772"),0,8))
 	var top_rows := VBoxContainer.new()
+	top_rows.add_theme_constant_override("separation",5)
 	top.add_child(top_rows)
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 6)
 	top_rows.add_child(bar)
 	name_edit = LineEdit.new()
-	name_edit.placeholder_text = "Map name"
+	name_edit.placeholder_text = "Untitled map"
 	name_edit.max_length = 40
 	name_edit.custom_minimum_size.x = 170
 	bar.add_child(name_edit)
-	add_button(bar, "Save", save_map, "Save (Ctrl+S). Saving over an existing name replaces that map.")
+	var save_button := add_button(bar, "Save map", save_map, "Save (Ctrl+S). Saving over an existing name replaces that map.")
+	accent_button(save_button, Color("#226ca3"))
 	if OS.has_feature("web"):
 		add_button(bar, "Publish Map", publish_map, "Publish the saved layout for all players to play.")
 	open_menu = MenuButton.new()
@@ -423,9 +429,10 @@ func build_ui() -> void:
 	mini_check.tooltip_text = "Show the small picture-in-picture window (3D preview or top-down map)"
 	bar.add_child(mini_check)
 	view_button = add_button(bar, "Top-down", toggle_view, "Switch between top-down and free-fly 3D (Tab)")
-	add_button(bar, "Test play", test_current_map)
+	var test_button := add_button(bar, "Test play", test_current_map)
+	accent_button(test_button, Color("#197c80"))
 	var more := MenuButton.new()
-	more.text = "Tools ▾"
+	more.text = "Tools"
 	bar.add_child(more)
 	for label in ["Validate map", "Recover autosave", "Toggle library", "Toggle inspector", "Wider panels", "Narrower panels", "Lock to active story"]:
 		more.get_popup().add_item(label)
@@ -436,14 +443,17 @@ func build_ui() -> void:
 	left_panel = left
 	root.add_child(left)
 	left.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	left.offset_top = 80
+	left.offset_top = 90
+	left.offset_left = 8
 	left.offset_right = 285
-	left.offset_bottom = -30
+	left.offset_bottom = -38
 	var left_box := VBoxContainer.new()
 	left.add_child(left_box)
 	var library_heading := Label.new()
 	library_heading.text = "ASSET LIBRARY"
+	style_heading(library_heading)
 	left_box.add_child(library_heading)
+	section_label(left_box,"DESIGN TOOLS")
 	var tools := GridContainer.new()
 	tools.columns = 2
 	left_box.add_child(tools)
@@ -538,6 +548,7 @@ func build_ui() -> void:
 	walk_check.toggled.connect(func(on: bool): road_walk = on)
 	left_box.add_child(walk_check)
 	left_box.add_child(HSeparator.new())
+	section_label(left_box,"OBJECT CATALOG")
 	asset_search = LineEdit.new()
 	asset_search.placeholder_text = "Search all objects…"
 	asset_search.text_changed.connect(func(_value: String): fill_palette(category_pick.selected))
@@ -559,7 +570,7 @@ func build_ui() -> void:
 	left_box.add_child(palette_list)
 	var quick := HFlowContainer.new()
 	left_box.add_child(quick)
-	add_button(quick, "★ Favorite", toggle_favorite)
+	add_button(quick, "Favorite", toggle_favorite)
 	add_button(quick, "Brush ×5", func(): brush_mode = not brush_mode; set_status("Scatter brush " + ("ON" if brush_mode else "OFF")))
 	category_pick.select(2)
 	fill_palette(2)
@@ -568,9 +579,10 @@ func build_ui() -> void:
 	right_panel = right
 	root.add_child(right)
 	right.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	right.offset_top = 80
+	right.offset_top = 90
 	right.offset_left = -285
-	right.offset_bottom = -30
+	right.offset_right = -8
+	right.offset_bottom = -38
 	var inspector_scroll := ScrollContainer.new()
 	inspector_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right.add_child(inspector_scroll)
@@ -579,10 +591,13 @@ func build_ui() -> void:
 	inspector_scroll.add_child(props_box)
 	var inspector_heading := Label.new()
 	inspector_heading.text = "OBJECT PROPERTIES"
+	style_heading(inspector_heading)
 	props_box.add_child(inspector_heading)
 	prop_title = Label.new()
 	prop_title.text = "Nothing selected"
 	prop_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prop_title.add_theme_color_override("font_color", Color("#89c8f4"))
+	prop_title.add_theme_font_size_override("font_size", 16)
 	props_box.add_child(prop_title)
 	if dev_images:
 		texture_picker = OptionButton.new()
@@ -632,9 +647,14 @@ func build_ui() -> void:
 	closed_check.text = "Closed loop"
 	closed_check.toggled.connect(func(on: bool): property_changed("closed", on))
 	props_box.add_child(closed_check)
+	props_box.add_child(HSeparator.new())
+	section_label(props_box,"SELECTION & TRANSFORM")
 	var buttons := HFlowContainer.new()
+	buttons.add_theme_constant_override("h_separation",5)
+	buttons.add_theme_constant_override("v_separation",5)
 	props_box.add_child(buttons)
-	add_button(buttons, "Delete", delete_selection)
+	var delete_button := add_button(buttons, "Delete", delete_selection)
+	accent_button(delete_button,Color("#70414d"))
 	add_button(buttons, "Duplicate", duplicate_selection)
 	add_button(buttons, "Drop to ground", func(): property_changed("y", 0.0))
 	add_button(buttons, "Select visible", select_visible_entities)
@@ -645,9 +665,13 @@ func build_ui() -> void:
 	add_button(buttons, "Align X", align_selection.bind(true))
 	add_button(buttons, "Align Z", align_selection.bind(false))
 	add_button(buttons, "Measure", measure_selection)
-	add_button(buttons, "Replace destructible", replace_selection)
-	add_button(buttons, "Save template", save_template)
-	add_button(buttons, "Place template", place_template)
+	props_box.add_child(HSeparator.new())
+	section_label(props_box,"DESTRUCTION & TEMPLATES")
+	var special := HFlowContainer.new()
+	props_box.add_child(special)
+	add_button(special, "Replace destructible", replace_selection)
+	add_button(special, "Save template", save_template)
+	add_button(special, "Place template", place_template)
 	destruction_label = Label.new()
 	destruction_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props_box.add_child(destruction_label)
@@ -659,13 +683,16 @@ func build_ui() -> void:
 	info = Label.new()
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props_box.add_child(info)
-	right.offset_bottom = -(30 + 236)
+	right.offset_bottom = -250
 	build_mini(root)
 	# status line
 	var bottom := PanelContainer.new()
 	root.add_child(bottom)
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.add_theme_stylebox_override("panel", editor_style(Color("#172b40"),Color("#365772"),0,5))
 	status = Label.new()
+	status.add_theme_color_override("font_color",Color("#a9cce8"))
+	status.add_theme_font_size_override("font_size",13)
 	bottom.add_child(status)
 	confirm = ConfirmationDialog.new()
 	confirm.confirmed.connect(func():
@@ -679,11 +706,13 @@ func build_mini(root: Control) -> void:
 	root.add_child(mini_panel)
 	mini_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	mini_panel.offset_left = -285
-	mini_panel.offset_top = -234
-	mini_panel.offset_bottom = -30
+	mini_panel.offset_top = -242
+	mini_panel.offset_right = -8
+	mini_panel.offset_bottom = -38
 	var column := VBoxContainer.new()
 	mini_panel.add_child(column)
 	mini_label = Label.new()
+	style_heading(mini_label)
 	column.add_child(mini_label)
 	mini_container = SubViewportContainer.new()
 	mini_container.stretch = true
@@ -1220,7 +1249,7 @@ func refresh_terrain_mesh(collision := true) -> void:
 			marker.position.y = 0.05 + (terrain.surface_at(Vector2(at.x,at.z)*map_half/48.0) if terrain_enabled else 0.0)
 	if terrain_enabled:
 		terrain.recalculate(entities)
-		sculpt_mesh = terrain.build(self, int(map_half), Color("#485842"), collision)
+		sculpt_mesh = terrain.build(self, int(map_half), Color("#3e554a"), collision)
 		layout_root.set_meta("terrain", terrain)
 	else:
 		layout_root.remove_meta("terrain")
@@ -2466,3 +2495,74 @@ func editor_command(id: int) -> void:
 			story_lock = not story_lock
 			selection_changed()
 			set_status("Active-story lock " + ("ON" if story_lock else "OFF"))
+
+# Editor-only visual theme; gameplay menus and map data are unaffected.
+func editor_style(fill: Color, edge: Color, radius: int = 5, inset: int = 7) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = edge
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(radius)
+	style.content_margin_left = inset
+	style.content_margin_right = inset
+	style.content_margin_top = inset
+	style.content_margin_bottom = inset
+	return style
+
+func editor_theme() -> Theme:
+	var theme := Theme.new()
+	theme.default_font_size = 14
+	var ink := Color("#e5f1fb")
+	var muted := Color("#9bb5ca")
+	var edge := Color("#42617d")
+	var panel := editor_style(Color("#20364a"), edge, 7, 9)
+	theme.set_stylebox("panel","PanelContainer",panel)
+	for type in ["Button","OptionButton","MenuButton"]:
+		theme.set_stylebox("normal",type,editor_style(Color("#2b455d"),edge,5,5))
+		theme.set_stylebox("hover",type,editor_style(Color("#386382"),Color("#73b8ec"),5,5))
+		theme.set_stylebox("pressed",type,editor_style(Color("#215e91"),Color("#7fcaff"),5,5))
+		theme.set_stylebox("disabled",type,editor_style(Color("#25394a"),Color("#334d62"),5,5))
+		theme.set_stylebox("focus",type,editor_style(Color(0,0,0,0),Color("#8ccfff"),5,5))
+		for color_name in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+			theme.set_color(color_name,type,ink)
+		theme.set_color("font_disabled_color",type,muted.darkened(0.3))
+	theme.set_stylebox("normal","LineEdit",editor_style(Color("#132639"),edge,5,6))
+	theme.set_stylebox("focus","LineEdit",editor_style(Color("#182f44"),Color("#7dc7fb"),5,6))
+	theme.set_color("font_color","LineEdit",ink)
+	theme.set_color("font_placeholder_color","LineEdit",muted)
+	theme.set_color("caret_color","LineEdit",Color("#8ecfff"))
+	theme.set_color("selection_color","LineEdit",Color("#25689b"))
+	theme.set_stylebox("panel","ItemList",editor_style(Color("#14283b"),edge,5,4))
+	theme.set_stylebox("selected","ItemList",editor_style(Color("#225f8e"),Color("#6eb6ed"),5,4))
+	theme.set_stylebox("selected_focus","ItemList",editor_style(Color("#286fa5"),Color("#80c7ff"),5,4))
+	theme.set_color("font_color","ItemList",ink)
+	theme.set_color("font_selected_color","ItemList",Color.WHITE)
+	theme.set_constant("v_separation","ItemList",5)
+	theme.set_constant("icon_margin","ItemList",7)
+	theme.set_color("font_color","Label",ink)
+	theme.set_color("font_color","CheckBox",ink)
+	theme.set_color("font_hover_color","CheckBox",Color("#89c8f4"))
+	theme.set_constant("separation","VBoxContainer",6)
+	theme.set_constant("separation","HBoxContainer",6)
+	theme.set_constant("h_separation","GridContainer",6)
+	theme.set_constant("v_separation","GridContainer",6)
+	theme.set_stylebox("panel","PopupMenu",editor_style(Color("#20364a"),edge,5,6))
+	theme.set_stylebox("hover","PopupMenu",editor_style(Color("#286fa5"),Color("#80c7ff"),4,4))
+	theme.set_color("font_color","PopupMenu",ink)
+	return theme
+
+func style_heading(label: Label) -> void:
+	label.add_theme_font_size_override("font_size",16)
+	label.add_theme_color_override("font_color",Color("#a4d8ff"))
+
+func section_label(parent: Control, value: String) -> void:
+	var label := Label.new()
+	label.text = value
+	label.add_theme_font_size_override("font_size",12)
+	label.add_theme_color_override("font_color",Color("#92b6d4"))
+	parent.add_child(label)
+
+func accent_button(button: Button, color: Color) -> void:
+	button.add_theme_stylebox_override("normal",editor_style(color,color.lightened(0.3),5,6))
+	button.add_theme_stylebox_override("hover",editor_style(color.lightened(0.15),Color("#a5d7fb"),5,6))
+	button.add_theme_stylebox_override("pressed",editor_style(color.darkened(0.12),Color("#8ecfff"),5,6))
