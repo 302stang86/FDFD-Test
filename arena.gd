@@ -111,6 +111,8 @@ var arena_edge := ARENA_EDGE
 var active_outline := PackedVector2Array()
 var cheats: Dictionary = {} # set by the menu once cheat mode is unlocked
 var shot_audio: AudioStreamPlayer
+const SPATIAL_AUDIO := preload("res://arena_spatial_audio.gd")
+var spatial_audio: SPATIAL_AUDIO
 
 func magazine_size() -> int:
 	return MAGAZINES[marker_id]
@@ -287,6 +289,8 @@ func _ready() -> void:
 	camera.add_child(marker_view)
 	marker_view.build(marker_id, outfit_color)
 	create_shot_audio()
+	spatial_audio = SPATIAL_AUDIO.new()
+	add_child(spatial_audio)
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
 	scope_view = SCOPE_VIEW.new()
@@ -1209,6 +1213,9 @@ func play_remote_bot_shots(shots: Array) -> void:
 			launch_paintball(Vector3(shot[1], shot[2], shot[3]), Vector3(shot[4], shot[5], shot[6]), bot.get_rid(), 1, marker)
 
 func launch_paintball(from: Vector3, to: Vector3, excluded: RID, team: int, marker: int, paint := Color.TRANSPARENT) -> void:
+	# One sound per trigger, including remote shots and bots firing at one another.
+	if is_instance_valid(spatial_audio) and is_instance_valid(player) and excluded != player.get_rid() and marker >= 0 and marker < MARKER_VIEW.MODEL_IDS.size():
+		spatial_audio.shot(from, marker, camera.global_position, SHOT_SOUNDS[MARKER_VIEW.MODEL_IDS[marker]])
 	if online_coop and online_host and team == 1:
 		var shooter := -1
 		for index in coop_slots.size():
@@ -1880,6 +1887,11 @@ func flash_edges(strength: float) -> void:
 	edge_glow = maxf(edge_glow, strength)
 
 func _process(delta: float) -> void:
+	if is_instance_valid(spatial_audio) and is_instance_valid(camera):
+		var actors: Array = bots.duplicate()
+		if is_instance_valid(opponent) and has_opponent_pose and not actors.has(opponent):
+			actors.append(opponent)
+		spatial_audio.update_steps(actors, camera.global_position, delta, countdown_left <= 0.0 and outcome.is_empty() and coop_round_result == 0 and (online_client != null or mobile_mode or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED))
 	if edge_glow > 0.0:
 		edge_glow = move_toward(edge_glow, 0.0, delta * 1.1)
 	for strip in edge_glow_nodes:
