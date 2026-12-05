@@ -24,18 +24,17 @@ const TOP_LEVEL := PARTS.STORY_HEIGHT * PARTS.STORY_COUNT
 const OUTLINE_LABELS := {"draw_floor": "Draw custom floor", "draw_roof": "Draw custom roof", "draw_pond": "Draw pond", "draw_fill": "Draw textured fill"}
 const URBAN_BORDER := preload("res://urban_border.gd")
 var categories := {
-	"Terrain & trees": ["draw_pond", "draw_fill", "shore_grass", "shore_reeds", "shore_flowers", "grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak"],
-	"Building pieces": ["build_wall", "build_wall_brick", "build_wall_plaster", "build_wall_wood", "build_wall_tile", "build_doorway", "build_window", "build_collapsed", "draw_floor", "draw_roof", "build_floor", "build_roof", "build_straight_stairs", "build_l_stairs", "build_ramp"],
-	"Cover & barriers": ["crate", "brick_wall_low", "concrete_wall_tall", "jersey_barrier", "crowd_barricade", "bollard", "wood_fence", "chain_link_fence", "sawhorse", "barrel", "traffic_cone", "rubble_heap", "jersey_dirty", "jersey_broken_center", "jersey_broken_edge", "construction_cone", "cone_square", "security_bollard", "concrete_bollard", "type2_barrier", "type3_barrier", "type3_broken"],
-	"Vehicles": ["sedan", "pickup", "box_truck", "car_wreck", "flatbed", "box_truck_climb", "fire_truck", "tow_truck", "dump_truck", "police_car", "suv", "armored_truck"],
-	"Alley & industrial": ["dumpster", "pallet_stack", "box_pile", "transformer_box", "generator", "ac_chiller", "material_bin", "cable_spools", "water_tank", "scaffold_tower"],
-	"Street furniture": ["hydrant", "trash_can", "bench", "planter", "hedge", "bus_stop", "vending_climb", "billboard", "gazebo", "fire_escape"],
-	"Climbable": ["container_20ft", "container_40ft", "dumpster_climb", "pallet_stairs", "jersey_stack", "retaining_wall", "transformer_climb", "planter_tier"],
-	"Hideouts (enterable)": ["porta_potty", "cargo_trailer", "container_interior", "dumpster_hideout", "bus_shelter_enclosed", "payphone_booth", "utility_cabinet", "construction_tent", "van_camper", "culvert"],
-	"Destructible objects": ["break_car", "break_van", "build_window_glass", "build_window_damaged", "build_window_reinforced", "glass_bus_stop", "glass_storefront", "glass_partition", "glass_booth", "glass_advertising", "glass_cabinet", "break_crate", "break_pallet", "break_plywood", "break_cardboard", "break_fence", "break_plastic", "break_pot"],
-	"Objectives": ["flag_red", "flag_blue", "flag_green"],
+	"Walls & partitions": ["build_wall", "build_wall_brick", "build_wall_plaster", "build_wall_wood", "build_wall_tile", "build_collapsed", "glass_partition", "brick_wall_low", "concrete_wall_tall", "wood_fence", "break_fence", "chain_link_fence", "retaining_wall"],
+	"Doors, windows & storefronts": ["build_doorway", "build_window", "build_window_glass", "build_window_damaged", "build_window_reinforced", "glass_storefront", "glass_booth"],
+	"Floors, roofs & stairs": ["draw_floor", "draw_roof", "build_floor", "build_roof", "build_straight_stairs", "build_l_stairs", "build_ramp", "pallet_stairs", "fire_escape"],
+	"Furniture & interiors": STREET_PROPS.EDITOR_PARTS.FURNITURE.keys() + ["glass_cabinet", "vending_climb"],
+	"Terrain & landscaping": ["draw_pond", "draw_fill", "shore_grass", "shore_reeds", "shore_flowers", "grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak", "hedge", "planter", "break_pot", "planter_tier"],
+	"Vehicles & transportation": ["sedan", "break_car", "pickup", "suv", "break_van", "van_camper", "box_truck", "car_wreck", "flatbed", "box_truck_climb", "fire_truck", "tow_truck", "dump_truck", "police_car", "armored_truck", "cargo_trailer"],
+	"Street furniture & shelters": ["hydrant", "trash_can", "bench", "bus_stop", "glass_bus_stop", "bus_shelter_enclosed", "billboard", "glass_advertising", "gazebo", "payphone_booth", "porta_potty"],
+	"Barriers & debris": ["crate", "break_crate", "break_plywood", "jersey_barrier", "jersey_stack", "crowd_barricade", "bollard", "sawhorse", "barrel", "traffic_cone", "rubble_heap", "jersey_dirty", "jersey_broken_center", "jersey_broken_edge", "construction_cone", "cone_square", "security_bollard", "concrete_bollard", "type2_barrier", "type3_barrier", "type3_broken", "break_plastic"],
+	"Containers & industrial": ["dumpster", "dumpster_climb", "dumpster_hideout", "pallet_stack", "break_pallet", "box_pile", "break_cardboard", "transformer_box", "transformer_climb", "generator", "ac_chiller", "material_bin", "cable_spools", "water_tank", "scaffold_tower", "container_20ft", "container_40ft", "container_interior", "utility_cabinet", "construction_tent", "culvert"],
 	"Lighting & effects": ["ground_flare", "burning_barrel"] + STREET_PROPS.LIGHTS.LABELS.keys(),
-	"House furniture": STREET_PROPS.EDITOR_PARTS.FURNITURE.keys(),
+	"Objectives": ["flag_red", "flag_blue", "flag_green"],
 }
 const PLAYER_SPAWN := Vector2(0, 35)
 const BOT_SPAWNS := [Vector2(-30, -30), Vector2(30, -30), Vector2(0, -37), Vector2(-32, 8), Vector2(32, -8)]
@@ -127,6 +126,9 @@ const RECOVERY_FILE := "user://fdfd-editor-recovery.json"
 const PREF_FILE := "user://fdfd-editor-prefs.cfg"
 const REPLACEMENTS := {"build_window":"build_window_glass","bus_stop":"glass_bus_stop","bus_shelter_enclosed":"glass_bus_stop","crate":"break_crate","pallet_stack":"break_pallet","box_pile":"break_cardboard","wood_fence":"break_fence","sedan":"break_car","pickup":"break_car","suv":"break_car","van_camper":"break_van"}
 var category_pick: OptionButton
+var asset_filter: OptionButton
+var catalog_count: Label
+var selected_asset_label: Label
 var tool_buttons := {}
 var wall_pick: OptionButton
 var road_pick: OptionButton
@@ -460,17 +462,26 @@ func build_ui() -> void:
 	library_heading.text = "ASSET LIBRARY"
 	style_heading(library_heading)
 	left_box.add_child(library_heading)
-	section_label(left_box,"DESIGN TOOLS")
+	section_label(left_box,"MAP EDITING")
 	var tools := GridContainer.new()
 	tools.columns = 2
 	left_box.add_child(tools)
-	for entry in [["select", "1 Select"], ["pan", "Hand / Pan"], ["wall", "2 Wall"], ["road", "3 Road"], ["intersection", "4 Intersection"], ["border", "5 Border"]]:
+	add_button(tools, "Select all", select_visible_entities)
+	add_button(tools, "Delete", delete_selection)
+	add_button(tools, "Duplicate", duplicate_selection)
+	add_button(tools, "Rotate 90°", func(): rotate_selection(90.0))
+	add_button(tools, "Measure", measure_selection)
+	section_label(left_box,"CONSTRUCTION")
+	var construction := GridContainer.new()
+	construction.columns = 2
+	left_box.add_child(construction)
+	for entry in [["select", "1 Select"], ["pan", "Hand / Pan"], ["wall", "2 Wall"], ["room", "Draw room"], ["draw_floor", "Draw floor"], ["draw_roof", "Draw roof"], ["road", "3 Road"], ["intersection", "4 Intersection"], ["draw_pond", "Draw pond"], ["border", "5 Border"]]:
 		var button := Button.new()
 		button.text = entry[1]
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.pressed.connect(set_tool.bind(entry[0]))
-		tools.add_child(button)
+		(tools if entry[0] in ["select", "pan"] else construction).add_child(button)
 		tool_buttons[entry[0]] = button
 	size_picker = OptionButton.new()
 	for index in MAP_LAYOUT.SIZES.size():
@@ -486,9 +497,9 @@ func build_ui() -> void:
 	conditions_row.add_child(daylight_picker)
 	conditions_row.add_child(weather_picker)
 	apply_conditions()
-	add_button(tools, "Clear border", clear_border)
+	add_button(construction, "Clear border", clear_border)
 	if dev_images:
-		add_button(tools, "Terrain", func(): set_tool("terrain_raise"))
+		add_button(construction, "Terrain", func(): set_tool("terrain_raise"))
 		terrain_controls = VBoxContainer.new()
 		left_box.add_child(terrain_controls)
 		var terrain_buttons := GridContainer.new()
@@ -563,24 +574,45 @@ func build_ui() -> void:
 	category_pick = OptionButton.new()
 	category_pick.add_item("Favorites")
 	category_pick.add_item("Recently used")
+	category_pick.add_item("All assets")
 	for category in categories:
 		category_pick.add_item(category)
-	category_pick.item_selected.connect(fill_palette)
+	category_pick.item_selected.connect(func(index: int):
+		editor_prefs.set_value("assets", "category", category_pick.get_item_text(index))
+		editor_prefs.save(PREF_FILE)
+		fill_palette(index))
 	left_box.add_child(category_pick)
+	asset_filter = OptionButton.new()
+	for label in ["All objects", "Standard only", "Breakable only"]:
+		asset_filter.add_item(label)
+	asset_filter.item_selected.connect(func(_index: int): fill_palette(category_pick.selected))
+	left_box.add_child(asset_filter)
+	catalog_count = Label.new()
+	left_box.add_child(catalog_count)
+	selected_asset_label = Label.new()
+	selected_asset_label.text = "Choose an asset for live placement preview"
+	selected_asset_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left_box.add_child(selected_asset_label)
 	palette_list = ItemList.new()
 	palette_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	palette_list.custom_minimum_size.y = 320
 	palette_list.item_selected.connect(func(index: int):
 		place_id = palette_list.get_item_metadata(index)
 		remember_asset(place_id)
+		selected_asset_label.text = palette_list.get_item_text(index)
 		set_tool(place_id if OUTLINE_LABELS.has(place_id) else "place"))
 	left_box.add_child(palette_list)
 	var quick := HFlowContainer.new()
 	left_box.add_child(quick)
 	add_button(quick, "Favorite", toggle_favorite)
 	add_button(quick, "Brush ×5", func(): brush_mode = not brush_mode; set_status("Scatter brush " + ("ON" if brush_mode else "OFF")))
-	category_pick.select(2)
-	fill_palette(2)
+	var last_category := String(editor_prefs.get_value("assets", "category", "Walls & partitions"))
+	var chosen := 2
+	for index in category_pick.item_count:
+		if category_pick.get_item_text(index) == last_category:
+			chosen = index
+	category_pick.select(chosen)
+	fill_palette(chosen)
 	# right panel
 	var right := PanelContainer.new()
 	right_panel = right
@@ -808,12 +840,15 @@ func set_status(text: String) -> void:
 	if status != null:
 		status.text = text
 
+func is_breakable(id: String) -> bool:
+	return id.begins_with("break_") or id.begins_with("glass_") or id.begins_with("build_window_") or (STREET_PROPS.LIGHTS.LABELS.has(id) and id != "ground_flare")
+
 func fill_palette(index: int) -> void:
 	palette_list.clear()
 	var category := category_pick.get_item_text(index)
-	var ids: Array = favorite_ids if category == "Favorites" else (recent_ids if category == "Recently used" else categories.get(category, []))
+	var ids: Array = favorite_ids.duplicate() if category == "Favorites" else (recent_ids.duplicate() if category == "Recently used" else categories.get(category, []).duplicate())
 	var query := asset_search.text.strip_edges().to_lower()
-	if not query.is_empty():
+	if not query.is_empty() or category == "All assets":
 		ids = []
 		for group in categories.values():
 			for id in group:
@@ -822,11 +857,22 @@ func fill_palette(index: int) -> void:
 	for id in ids:
 		if id == "draw_fill" and not dev_images:
 			continue
-		var title: String = OUTLINE_LABELS[id] if OUTLINE_LABELS.has(id) else STREET_PROPS.label_of(id)[0]
-		if not query.is_empty() and not (query in title.to_lower() or query in String(id)):
+		var breakable := is_breakable(String(id))
+		if (asset_filter.selected == 1 and breakable) or (asset_filter.selected == 2 and not breakable):
 			continue
+		var title: String = OUTLINE_LABELS[id] if OUTLINE_LABELS.has(id) else STREET_PROPS.label_of(id)[0]
+		if not query.is_empty() and not (query in title.to_lower() or query in String(id) or (breakable and "breakable" in query)):
+			continue
+		if breakable:
+			title += "  [Reinforced]" if id == "build_window_reinforced" else "  [Breakable]"
 		palette_list.add_item(title)
-		palette_list.set_item_metadata(palette_list.item_count - 1, id)
+		var row := palette_list.item_count - 1
+		palette_list.set_item_metadata(row, id)
+		if breakable:
+			palette_list.set_item_custom_fg_color(row, Color("#ffd08b"))
+		if id == place_id:
+			palette_list.select(row)
+	catalog_count.text = "%d matching assets" % palette_list.item_count
 
 # --- tools -----------------------------------------------------------------------------------
 
@@ -857,6 +903,7 @@ func set_tool(name: String) -> void:
 		"select": set_status("Drag empty terrain to pan; drag an object to move it. Hold Space to pan anywhere.")
 		"pan": set_status("Hand tool: hold left mouse and drag to pan without editing objects.")
 		"border": set_status("Click corners, then click the first corner or press Enter to close. Drag existing corners to reshape the border.")
+		"room": set_status("Click two opposite corners to draw a rectangular room with an open doorway. Right-click cancels.")
 		"wall": set_status("Click to add wall points (they snap to other walls so corners connect). Enter / right-click to finish. Click the first point to close a loop.")
 		"road": set_status("Click to lay road points. Enter / right-click to finish. Roads that touch get crosswalks automatically.")
 		"intersection": set_status("Click to drop a 4-way intersection (two crossing roads using the road settings).")
@@ -963,7 +1010,7 @@ func ground_point(screen: Vector2, level: float) -> Variant:
 func update_cursor() -> void:
 	var mouse := get_viewport().get_mouse_position()
 	var over_ui := get_viewport().gui_get_hovered_control() != null
-	var level := build_level if tool == "wall" or tool in ["draw_floor", "draw_roof"] else 0.0
+	var level := build_level if tool == "wall" or tool in ["room", "draw_floor", "draw_roof"] else 0.0
 	var hit = ground_point(mouse, level)
 	if terrain_enabled and not top_down and tool.begins_with("terrain_"):
 		var ray := PhysicsRayQueryParameters3D.create(camera.project_ray_origin(mouse), camera.project_ray_origin(mouse)+camera.project_ray_normal(mouse)*500.0, 1)
@@ -1205,9 +1252,16 @@ func draw_overlay() -> void:
 			line_between(Vector3(point.x - size, 0.25, point.y), Vector3(point.x + size, 0.25, point.y), Color("#4ae0ff"))
 			line_between(Vector3(point.x, 0.25, point.y - size), Vector3(point.x, 0.25, point.y + size), Color("#4ae0ff"))
 		any = true
+	if tool == "room" and not draft.is_empty() and cursor_valid:
+		var a: Vector2 = draft[0]
+		var b := snap_value(cursor)
+		var corners := [a, Vector2(b.x,a.y), b, Vector2(a.x,b.y), a]
+		for i in range(4):
+			line_between(Vector3(corners[i].x,build_level + 0.05,corners[i].y),Vector3(corners[i+1].x,build_level + 0.05,corners[i+1].y),Color("#7dff6a"))
+		any = true
 	if (tool in ["wall", "road", "border"] or OUTLINE_LABELS.has(tool)) and not draft.is_empty():
 		var half := road_width * 0.5 if tool == "road" else 0.15
-		var level := build_level + 0.04 if tool == "wall" or tool in ["draw_floor", "draw_roof"] else 0.2
+		var level := build_level + 0.04 if tool == "wall" or tool in ["room", "draw_floor", "draw_roof"] else 0.2
 		var points := draft.duplicate()
 		if cursor_valid:
 			points.append(border_position(cursor) if tool == "border" else (outline_snap(cursor) if OUTLINE_LABELS.has(tool) else snap_vertex(cursor)))
@@ -1977,7 +2031,7 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 				else:
 					finish_draft(false)
 					set_tool("select")
-			elif tool == "place" or tool == "intersection" or OUTLINE_LABELS.has(tool):
+			elif tool == "place" or tool == "intersection" or tool == "room" or OUTLINE_LABELS.has(tool):
 				set_tool("select")
 			elif not top_down:
 				looking = true
@@ -2012,6 +2066,7 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 				terrain_tick = 0.0
 				sculpt_here()
 		"select": begin_select(mouse, event)
+		"room": click_room(mouse)
 		"place": place_here()
 		"wall", "road", "draw_floor", "draw_roof", "draw_pond", "draw_fill": add_draft_point(mouse)
 		"border": click_border(mouse)
@@ -2245,6 +2300,34 @@ func place_here() -> void:
 func flag_placed(id: String) -> bool:
 	return entities.any(func(entity: Dictionary): return entity.get("k", "prop") == "prop" and entity.get("id") == id)
 
+func click_room(mouse: Vector2) -> void:
+	var hit = ground_point(mouse, build_level)
+	if hit == null:
+		return
+	var spot := snap_value(Vector2(hit.x, hit.z)).clamp(Vector2(-map_half,-map_half),Vector2(map_half,map_half))
+	if draft.is_empty():
+		draft.append(spot)
+		return
+	var first: Vector2 = draft[0]
+	var lo := Vector2(minf(first.x,spot.x),minf(first.y,spot.y))
+	var hi := Vector2(maxf(first.x,spot.x),maxf(first.y,spot.y))
+	if hi.x-lo.x < 4.0 or hi.y-lo.y < 3.0:
+		set_status("Room needs at least 13 ft wide and 10 ft deep.")
+		return
+	if build_level >= TOP_LEVEL:
+		set_status("Choose a story below the roof level.")
+		return
+	checkpoint()
+	var mid := (lo.x+hi.x)*0.5
+	var gap := 3.0
+	var wall := {"k":"wall","t":"build_wall","y":build_level,"closed":false,"p":[[mid+gap*0.5,lo.y],[hi.x,lo.y],[hi.x,hi.y],[lo.x,hi.y],[lo.x,lo.y],[mid-gap*0.5,lo.y]]}
+	var wall_index := add_entity(wall)
+	var door_index := add_entity({"k":"prop","id":"build_doorway","x":mid,"z":lo.y,"y":build_level,"r":0.0,"s":1.0,"length":gap})
+	selection = [wall_index,door_index]
+	draft.clear()
+	selection_changed()
+	set_status("Room created with doorway. Draw another room or select an object.")
+
 func add_draft_point(mouse: Vector2) -> void:
 	var outline := OUTLINE_LABELS.has(tool)
 	var level := build_level if tool in ["wall", "draw_floor", "draw_roof"] else 0.0
@@ -2300,6 +2383,9 @@ func set_border(points: PackedVector2Array) -> bool:
 	return true
 
 func finish_draft(commit: bool, closed := false) -> void:
+	if tool == "room":
+		draft.clear()
+		return
 	if tool == "border":
 		if not commit or (not draft.is_empty() and set_border(PackedVector2Array(draft))):
 			draft.clear()
