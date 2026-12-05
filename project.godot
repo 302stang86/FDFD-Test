@@ -26,6 +26,10 @@ window/handheld/orientation=0
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[fdfd]
+
+guest_dev_tools=true
+
 [physics]
 
 3d/physics_engine="Jolt Physics"

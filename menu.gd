@@ -158,7 +158,7 @@ func _ready() -> void:
 	menu_button(header_actions, "Help", show_help, true)
 	account_button = menu_button(header_actions, "Guest", show_drawer.bind("Multiplayer"), true)
 	dev_button = menu_button(header_actions, "DEV", open_dev, true)
-	dev_button.hide()
+	dev_button.visible = can_use_dev()
 	if OS.has_feature("web"):
 		setup_game_updates(header_actions)
 	layout = BoxContainer.new()
@@ -341,7 +341,7 @@ func update_menu_layout() -> void:
 	frame.size = size / factor
 
 func can_use_dev() -> bool:
-	return cheats_unlocked or signed_in_email.sha256_text() == DEV_ACCOUNT_EMAIL_HASH
+	return (ProjectSettings.get_setting("fdfd/guest_dev_tools", false) == true and ProjectSettings.get_setting("application/config/name") == "Fire Defense Field Day Test") or cheats_unlocked or signed_in_email.sha256_text() == DEV_ACCOUNT_EMAIL_HASH
 
 func update_dev_access() -> void:
 	dev_button.visible = can_use_dev()
