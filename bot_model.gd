@@ -6,7 +6,9 @@ const CHARACTER_MODELS := preload("res://character_models.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const PAINT_SPLAT := preload("res://paint_splat.gd")
 const LEG_RIG := preload("res://leg_crouch_rig.gd")
-const ALLY_COLOR := Color("#61eee8")
+const ALLY_COLOR := Color(0.12, 0.56, 1.0, 0.5)
+const ALLY_GLOW := Color(0.04, 0.36, 1.0, 0.22)
+var badge_phase := 0.0
 const TURN_SPEED := 12.0
 const STRIDE_RATE := 3.6
 const MAX_STAINS := 14
@@ -62,11 +64,14 @@ func setup(skin: int, allied: bool, replacement: DEV_BOT = null) -> void:
 					leg_rigs[key] = rig
 	if allied:
 		ally_badge = Label3D.new()
-		ally_badge.text = "◆"
-		ally_badge.font_size = 34
-		ally_badge.pixel_size = 0.003
+		ally_badge.text = "▼"
+		ally_badge.font_size = 64
+		ally_badge.outline_size = 8
+		ally_badge.outline_modulate = ALLY_GLOW
+		ally_badge.pixel_size = 0.0035
 		ally_badge.modulate = ALLY_COLOR
-		ally_badge.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		ally_badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		ally_badge.no_depth_test = false
 		add_child(ally_badge)
 	refresh()
 
@@ -78,10 +83,11 @@ func set_crouching(enabled: bool) -> void:
 
 func refresh() -> void:
 	if ally_badge != null:
-		var height: float = CHARACTER_MODELS.CROUCH_HEIGHT if crouching else CHARACTER_MODELS.STAND_HEIGHT
-		ally_badge.position.y = height + 0.22
+		var height: float = lerpf(CHARACTER_MODELS.STAND_HEIGHT, CHARACTER_MODELS.CROUCH_HEIGHT, crouch_blend)
+		ally_badge.position.y = height + 0.28 + sin(badge_phase) * 0.045
 
 func _process(delta: float) -> void:
+	badge_phase = fposmod(badge_phase + delta * 2.5, TAU)
 	crouch_blend = move_toward(crouch_blend, 1.0 if crouching else 0.0, delta * 6.5)
 	if imported_animation != null:
 		update_imported_motion()
@@ -112,7 +118,7 @@ func _process(delta: float) -> void:
 	pose_leg("LegA", lean, swing)
 	pose_leg("LegB", lean, -swing)
 	if ally_badge != null:
-		ally_badge.position.y = lerpf(CHARACTER_MODELS.STAND_HEIGHT, CHARACTER_MODELS.CROUCH_HEIGHT, lean) + 0.22
+		ally_badge.position.y = lerpf(CHARACTER_MODELS.STAND_HEIGHT, CHARACTER_MODELS.CROUCH_HEIGHT, lean) + 0.28 + sin(badge_phase) * 0.045
 
 func update_imported_motion() -> void:
 	if eliminated or action_priority > 0:
