@@ -35,6 +35,12 @@ const LABELS := {
 
 static func build(id: String, width := 4.0) -> Node3D:
 	var root := StaticBody3D.new()
+	if id in ["build_wall_wood"] or FURNITURE.has(id):
+		root.set_meta("impact_material", "wood")
+	elif id in ["build_wall_brick", "build_collapsed"]:
+		root.set_meta("impact_material", "brick")
+	elif id == "build_wall_tile":
+		root.set_meta("impact_material", "ceramic")
 	if FURNITURE.has(id):
 		build_furniture(root, id)
 		return root

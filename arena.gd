@@ -1500,7 +1500,7 @@ func apply_paint_hit(ball: Paintball, hit: Dictionary) -> void:
 	else:
 		add_splat(position_hit, normal, ball.color, 0.035)
 		if is_instance_valid(spatial_audio):
-			spatial_audio.material_impact(position_hit, camera.global_position, "solid", false)
+			spatial_audio.material_impact(position_hit, camera.global_position, String(target.get_meta("impact_material", "concrete")), false)
 	if online_client == null and not timed_match and outcome.is_empty() and remaining_opponents() == 0:
 		if mobile_mode:
 			show_match_result("Arena cleared!")

@@ -6,10 +6,13 @@ const FOOT_RANGE := 18.0
 const SHOT_RANGES := [36.0, 42.0, 50.0, 34.0, 38.0, 40.0, 18.0, 32.0]
 const PITCHES := [1.0, 1.0, 1.0, 1.16, 0.95, 1.09, 1.26, 1.05]
 var step_stream: AudioStreamWAV
+var impact_streams := {}
 var step_state: Dictionary = {}
 
 func _ready() -> void:
 	step_stream = make_step()
+	for kind in ["glass", "metal", "wood", "brick", "concrete", "rubber", "ceramic"]:
+		impact_streams[kind] = make_impact(kind)
 
 static func make_step() -> AudioStreamWAV:
 	var rng := RandomNumberGenerator.new()
@@ -80,5 +83,23 @@ func update_steps(actors: Array, listener: Vector3, delta: float, active: bool) 
 			step_state.erase(id)
 
 func material_impact(point: Vector3, listener: Vector3, kind: String, broken: bool) -> void:
-	var pitch := 1.9 if kind == "glass" else (1.2 if kind == "ceramic" else 0.75)
-	play_at(point, listener, step_stream, 28.0 if broken else 16.0, -5.0 if broken else -13.0, pitch, 3.5)
+	var stream: AudioStream = impact_streams.get(kind, impact_streams.get("concrete", step_stream))
+	play_at(point, listener, stream, 28.0 if broken else 16.0, -5.0 if broken else -13.0, randf_range(0.9, 1.1), 3.5)
+
+static func make_impact(kind: String) -> AudioStreamWAV:
+	var frequencies := {"glass": 2600.0, "metal": 1650.0, "wood": 290.0, "brick": 470.0, "concrete": 210.0, "rubber": 90.0, "ceramic": 1300.0}
+	var hz: float = frequencies.get(kind, 210.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 14397
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	var data := PackedByteArray()
+	data.resize(3300 * 2)
+	for i in 3300:
+		var t := float(i) / 22050.0
+		var envelope := exp(-t * (25.0 if kind in ["glass","metal"] else 55.0))
+		var value := (sin(t * TAU * hz) * 0.38 + rng.randf_range(-0.6,0.6)) * envelope
+		data.encode_s16(i * 2, roundi(clampf(value,-1.0,1.0)*24000.0))
+	wav.data = data
+	return wav
