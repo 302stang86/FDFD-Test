@@ -647,7 +647,8 @@ static func valid_published(layout: Dictionary) -> bool:
 					return false
 				if item.has("length") and (not bounded_number(item["length"], 24.0) or item["length"] < 0.5):
 					return false
-				if item.get("light_mode", 0) not in [0, 1, 2]:
+				var light_mode = item.get("light_mode", 0)
+				if not bounded_number(light_mode, 2.0) or float(light_mode) < 0.0 or float(light_mode) != floorf(float(light_mode)):
 					return false
 			"wall", "road", "slab", "pond":
 				var kind: String = item["k"]
