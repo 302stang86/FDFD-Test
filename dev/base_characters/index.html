@@ -56,7 +56,7 @@ function applyClip(t){if(!activeClip||!model)return;
  }
 }
 clipSelect.onchange=selectClip;$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause animation':'Resume animation';};
-function clearWardrobe(){for(const o of wearables){o.removeFromParent();dispose(o);}wearables=[];}
+function clearWardrobe(){for(const o of wearables){if(o.parent)o.parent.remove(o);dispose(o);}wearables=[];}
 function shell(label,select,color,offset){
  const g=bodyMesh.geometry, p=g.attributes.position,n=g.attributes.normal,si=g.attributes.skinIndex,sw=g.attributes.skinWeight;
  const indices=[],orig=g.index?g.index.array:Array.from({length:p.count},(_,i)=>i), keep=[];
