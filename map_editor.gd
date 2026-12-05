@@ -111,6 +111,20 @@ var status: Label
 var info: Label
 var open_menu: MenuButton
 var palette_list: ItemList
+var asset_search: LineEdit
+var favorite_ids: Array = []
+var recent_ids: Array = []
+var editor_prefs := ConfigFile.new()
+var left_panel: PanelContainer
+var right_panel: PanelContainer
+var story_lock := false
+var brush_mode := false
+var autosave_left := 12.0
+var destruction_label: Label
+var glass_picker: OptionButton
+const RECOVERY_FILE := "user://fdfd-editor-recovery.json"
+const PREF_FILE := "user://fdfd-editor-prefs.cfg"
+const REPLACEMENTS := {"build_window":"build_window_glass","bus_stop":"glass_bus_stop","bus_shelter_enclosed":"glass_bus_stop","crate":"break_crate","pallet_stack":"break_pallet","box_pile":"break_cardboard","wood_fence":"break_fence","sedan":"break_car","pickup":"break_car","suv":"break_car","van_camper":"break_van"}
 var category_pick: OptionButton
 var tool_buttons := {}
 var wall_pick: OptionButton
@@ -150,6 +164,9 @@ var mini_zoom := 80.0
 var cam_marker: Node3D
 
 func _ready() -> void:
+	editor_prefs.load(PREF_FILE)
+	favorite_ids = editor_prefs.get_value("assets","favorites",[])
+	recent_ids = editor_prefs.get_value("assets","recent",[])
 	build_world()
 	build_ui()
 	set_tool("select")
@@ -263,8 +280,8 @@ func rebuild_perimeter() -> void:
 		var was_suppressed := suppress_ui
 		suppress_ui = true
 		for axis in ["x", "z"]:
-			spin[axis][1].min_value = -map_half
-			spin[axis][1].max_value = map_half
+			spin[axis][1].min_value = -map_half / 0.3048
+			spin[axis][1].max_value = map_half / 0.3048
 		suppress_ui = was_suppressed
 	if border_preview != null:
 		remove_child(border_preview)
@@ -356,9 +373,11 @@ func build_ui() -> void:
 	var top := PanelContainer.new()
 	root.add_child(top)
 	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	var top_rows := VBoxContainer.new()
+	top.add_child(top_rows)
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 6)
-	top.add_child(bar)
+	top_rows.add_child(bar)
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = "Map name"
 	name_edit.max_length = 40
@@ -377,7 +396,9 @@ func build_ui() -> void:
 	bar.add_child(VSeparator.new())
 	add_button(bar, "Undo", undo)
 	add_button(bar, "Redo", redo)
-	bar.add_child(VSeparator.new())
+	bar = HBoxContainer.new()
+	bar.add_theme_constant_override("separation",6)
+	top_rows.add_child(bar)
 	snap_check = CheckBox.new()
 	snap_check.text = "Snap"
 	snap_check.button_pressed = true
@@ -385,7 +406,7 @@ func build_ui() -> void:
 	bar.add_child(snap_check)
 	snap_pick = OptionButton.new()
 	for size_value in [0.25, 0.5, 1.0, 2.0, 3.0]:
-		snap_pick.add_item("%s m" % size_value)
+		snap_pick.add_item(feet_text(size_value))
 		snap_pick.set_item_metadata(snap_pick.item_count - 1, size_value)
 	snap_pick.select(2)
 	snap_pick.item_selected.connect(func(index: int): snap_size = snap_pick.get_item_metadata(index))
@@ -403,16 +424,26 @@ func build_ui() -> void:
 	bar.add_child(mini_check)
 	view_button = add_button(bar, "Top-down", toggle_view, "Switch between top-down and free-fly 3D (Tab)")
 	add_button(bar, "Test play", test_current_map)
+	var more := MenuButton.new()
+	more.text = "Tools ▾"
+	bar.add_child(more)
+	for label in ["Validate map", "Recover autosave", "Toggle library", "Toggle inspector", "Wider panels", "Narrower panels", "Lock to active story"]:
+		more.get_popup().add_item(label)
+	more.get_popup().id_pressed.connect(editor_command)
 	add_button(bar, "Exit", func(): if dirty: ask("Leave the editor? Unsaved changes will be lost.", func(): closed.emit()) else: closed.emit())
 	# left panel
 	var left := PanelContainer.new()
+	left_panel = left
 	root.add_child(left)
 	left.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	left.offset_top = 44
-	left.offset_right = 230
+	left.offset_top = 80
+	left.offset_right = 285
 	left.offset_bottom = -30
 	var left_box := VBoxContainer.new()
 	left.add_child(left_box)
+	var library_heading := Label.new()
+	library_heading.text = "ASSET LIBRARY"
+	left_box.add_child(library_heading)
 	var tools := GridContainer.new()
 	tools.columns = 2
 	left_box.add_child(tools)
@@ -427,7 +458,7 @@ func build_ui() -> void:
 	size_picker = OptionButton.new()
 	for index in MAP_LAYOUT.SIZES.size():
 		var meters := int(MAP_LAYOUT.SIZES[index])
-		size_picker.add_item("%s · %d × %d m" % [MAP_LAYOUT.SIZE_NAMES[index], meters, meters])
+		size_picker.add_item("%s · %s square" % [MAP_LAYOUT.SIZE_NAMES[index], feet_text(meters)])
 	size_picker.select(size_index)
 	size_picker.item_selected.connect(change_map_size)
 	left_box.add_child(size_picker)
@@ -494,11 +525,12 @@ func build_ui() -> void:
 	width_label.text = "Road width"
 	road_row.add_child(width_label)
 	width_spin = SpinBox.new()
-	width_spin.min_value = 3.0
-	width_spin.max_value = 16.0
-	width_spin.step = 1.0
-	width_spin.value = 6.0
-	width_spin.value_changed.connect(func(value: float): road_width = value)
+	width_spin.min_value = 3.0 / 0.3048
+	width_spin.max_value = 16.0 / 0.3048
+	width_spin.step = 0.5
+	width_spin.suffix = "ft"
+	width_spin.value = 6.0 / 0.3048
+	width_spin.value_changed.connect(func(value: float): road_width = value * 0.3048)
 	road_row.add_child(width_spin)
 	walk_check = CheckBox.new()
 	walk_check.text = "Sidewalks"
@@ -506,27 +538,48 @@ func build_ui() -> void:
 	walk_check.toggled.connect(func(on: bool): road_walk = on)
 	left_box.add_child(walk_check)
 	left_box.add_child(HSeparator.new())
+	asset_search = LineEdit.new()
+	asset_search.placeholder_text = "Search all objects…"
+	asset_search.text_changed.connect(func(_value: String): fill_palette(category_pick.selected))
+	left_box.add_child(asset_search)
 	category_pick = OptionButton.new()
+	category_pick.add_item("Favorites")
+	category_pick.add_item("Recently used")
 	for category in categories:
 		category_pick.add_item(category)
 	category_pick.item_selected.connect(fill_palette)
 	left_box.add_child(category_pick)
 	palette_list = ItemList.new()
+	palette_list.fixed_icon_size = Vector2i(44, 34)
 	palette_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	palette_list.item_selected.connect(func(index: int):
 		place_id = palette_list.get_item_metadata(index)
+		remember_asset(place_id)
 		set_tool(place_id if OUTLINE_LABELS.has(place_id) else "place"))
 	left_box.add_child(palette_list)
-	fill_palette(0)
+	var quick := HFlowContainer.new()
+	left_box.add_child(quick)
+	add_button(quick, "★ Favorite", toggle_favorite)
+	add_button(quick, "Brush ×5", func(): brush_mode = not brush_mode; set_status("Scatter brush " + ("ON" if brush_mode else "OFF")))
+	category_pick.select(2)
+	fill_palette(2)
 	# right panel
 	var right := PanelContainer.new()
+	right_panel = right
 	root.add_child(right)
 	right.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	right.offset_top = 44
-	right.offset_left = -230
+	right.offset_top = 80
+	right.offset_left = -285
 	right.offset_bottom = -30
+	var inspector_scroll := ScrollContainer.new()
+	inspector_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(inspector_scroll)
 	props_box = VBoxContainer.new()
-	right.add_child(props_box)
+	props_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspector_scroll.add_child(props_box)
+	var inspector_heading := Label.new()
+	inspector_heading.text = "OBJECT PROPERTIES"
+	props_box.add_child(inspector_heading)
 	prop_title = Label.new()
 	prop_title.text = "Nothing selected"
 	prop_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -558,7 +611,13 @@ func build_ui() -> void:
 		field.max_value = entry[3]
 		field.step = entry[4]
 		field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		field.value_changed.connect(func(value: float): property_changed(entry[0], value))
+		var distance_field: bool = entry[0] in ["x","y","z","length"]
+		if distance_field:
+			field.min_value = float(entry[2]) / 0.3048
+			field.max_value = float(entry[3]) / 0.3048
+			field.step = 1.0 / 12.0
+			field.suffix = "ft"
+		field.value_changed.connect(func(value: float): property_changed(entry[0], value * 0.3048 if distance_field or (entry[0] == "s" and not selection.is_empty() and entities[selection[0]].get("k") == "road") else value))
 		row.add_child(field)
 		spin[entry[0]] = [row, field]
 	style_pick = OptionButton.new()
@@ -579,6 +638,24 @@ func build_ui() -> void:
 	add_button(buttons, "Duplicate", duplicate_selection)
 	add_button(buttons, "Drop to ground", func(): property_changed("y", 0.0))
 	add_button(buttons, "Select visible", select_visible_entities)
+	add_button(buttons, "Group", group_selection)
+	add_button(buttons, "Ungroup", ungroup_selection)
+	add_button(buttons, "Lock", lock_selection)
+	add_button(buttons, "Unlock all", unlock_all)
+	add_button(buttons, "Align X", align_selection.bind(true))
+	add_button(buttons, "Align Z", align_selection.bind(false))
+	add_button(buttons, "Measure", measure_selection)
+	add_button(buttons, "Replace destructible", replace_selection)
+	add_button(buttons, "Save template", save_template)
+	add_button(buttons, "Place template", place_template)
+	destruction_label = Label.new()
+	destruction_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	props_box.add_child(destruction_label)
+	glass_picker = OptionButton.new()
+	for label in ["Open window","Standard glass","Damaged glass","Reinforced glass"]:
+		glass_picker.add_item(label)
+	glass_picker.item_selected.connect(change_glass)
+	props_box.add_child(glass_picker)
 	info = Label.new()
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	props_box.add_child(info)
@@ -601,7 +678,7 @@ func build_mini(root: Control) -> void:
 	mini_panel = PanelContainer.new()
 	root.add_child(mini_panel)
 	mini_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	mini_panel.offset_left = -230
+	mini_panel.offset_left = -285
 	mini_panel.offset_top = -234
 	mini_panel.offset_bottom = -30
 	var column := VBoxContainer.new()
@@ -610,7 +687,7 @@ func build_mini(root: Control) -> void:
 	column.add_child(mini_label)
 	mini_container = SubViewportContainer.new()
 	mini_container.stretch = true
-	mini_container.custom_minimum_size = Vector2(218, 164)
+	mini_container.custom_minimum_size = Vector2(210, 140)
 	mini_container.gui_input.connect(mini_input)
 	column.add_child(mini_container)
 	mini_viewport = SubViewport.new()
@@ -653,7 +730,8 @@ func update_mini() -> void:
 	var preview_environment := world_environment if top_down else overhead_environment
 	if mini_camera.environment != preview_environment:
 		mini_camera.environment = preview_environment
-	mini_panel.visible = mini_check.button_pressed
+	mini_panel.visible = mini_check.button_pressed and right_panel.visible
+	mini_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if mini_panel.visible else SubViewport.UPDATE_DISABLED
 	if not mini_panel.visible:
 		cam_marker.visible = false
 		return
@@ -695,11 +773,22 @@ func set_status(text: String) -> void:
 
 func fill_palette(index: int) -> void:
 	palette_list.clear()
-	var category: String = category_pick.get_item_text(index)
-	for id in categories[category]:
+	var category := category_pick.get_item_text(index)
+	var ids: Array = favorite_ids if category == "Favorites" else (recent_ids if category == "Recently used" else categories.get(category, []))
+	var query := asset_search.text.strip_edges().to_lower()
+	if not query.is_empty():
+		ids = []
+		for group in categories.values():
+			for id in group:
+				if not ids.has(id):
+					ids.append(id)
+	for id in ids:
 		if id == "draw_fill" and not dev_images:
 			continue
-		palette_list.add_item(OUTLINE_LABELS[id] if OUTLINE_LABELS.has(id) else STREET_PROPS.label_of(id)[0])
+		var title: String = OUTLINE_LABELS[id] if OUTLINE_LABELS.has(id) else STREET_PROPS.label_of(id)[0]
+		if not query.is_empty() and not (query in title.to_lower() or query in String(id)):
+			continue
+		palette_list.add_item(title, asset_icon(String(id)))
 		palette_list.set_item_metadata(palette_list.item_count - 1, id)
 
 # --- tools -----------------------------------------------------------------------------------
@@ -789,6 +878,11 @@ func make_current() -> void:
 	camera.make_current()
 
 func _process(delta: float) -> void:
+	autosave_left -= delta
+	if autosave_left <= 0.0:
+		autosave_left = 12.0
+		if dirty and not terrain_stroke and drag.is_empty():
+			write_recovery()
 	var move := Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is SpinBox
@@ -1332,6 +1426,8 @@ func save_map() -> void:
 	loaded_title = title
 	dirty = false
 	map_saved.emit(title, layout)
+	if FileAccess.file_exists(RECOVERY_FILE):
+		DirAccess.remove_absolute(RECOVERY_FILE)
 	set_status("%s \"%s\" (%d objects)." % ["Replaced" if replacing else "Saved", title, entities.size()])
 
 func delete_map() -> void:
@@ -1347,7 +1443,7 @@ func delete_map() -> void:
 # --- selection and properties ----------------------------------------------------------------
 
 func selection_changed() -> void:
-	selection.assign(selection.filter(func(index: int): return index < entities.size() and floor_visible(entities[index])))
+	selection.assign(selection.filter(func(index: int): return index >= 0 and index < entities.size() and floor_visible(entities[index]) and editable(entities[index])))
 	if props_box == null:
 		return
 	suppress_ui = true
@@ -1369,27 +1465,27 @@ func selection_changed() -> void:
 		for key in ["pitch", "roll"]:
 			spin[key][0].visible = kind != "pond"
 			spin[key][1].value = float(entity.get(key, 0.0))
-		spin["y"][1].max_value = maxf(building_max_height(entity), float(entity.get("y", 0.0)))
+		spin["y"][1].max_value = maxf(building_max_height(entity), float(entity.get("y", 0.0))) / 0.3048
 		if kind == "prop":
 			prop_title.text = STREET_PROPS.label_of(String(entity["id"]))[0] + extra
 			for key in ["x", "z", "y", "r", "s"]:
 				spin[key][0].visible = true
-				spin[key][1].value = float(entity.get(key, 1.0 if key == "s" else 0.0))
+				spin[key][1].value = float(entity.get(key, 1.0 if key == "s" else 0.0)) / (0.3048 if key in ["x","y","z"] else 1.0)
 			light_picker.visible = STREET_PROPS.LIGHTS.LABELS.has(entity["id"]) and entity["id"] != "traffic_light"
 			if light_picker.visible:
 				light_picker.select(int(entity.get("light_mode", 0)))
 			if PARTS.WALL_IDS.has(entity["id"]):
 				spin["length"][0].visible = true
-				spin["length"][1].value = float(entity.get("length", 4.0))
+				spin["length"][1].value = float(entity.get("length", 4.0)) / 0.3048
 			if STREET_PROPS.FLAG_PROPS.is_flag(String(entity["id"])):
 				spin["length"][0].visible = true
-				spin["length"][1].min_value = 2.0
-				spin["length"][1].value = float(entity.get("length", STREET_PROPS.FLAG_PROPS.DEFAULT_RADIUS))
-				spin["length"][0].get_child(0).text = "Radius (m)"
+				spin["length"][1].min_value = 2.0 / 0.3048
+				spin["length"][1].value = float(entity.get("length", STREET_PROPS.FLAG_PROPS.DEFAULT_RADIUS)) / 0.3048
+				spin["length"][0].get_child(0).text = "Radius"
 				spin["s"][0].visible = false
 			elif PARTS.WALL_IDS.has(entity["id"]):
 				spin["length"][0].get_child(0).text = "Length"
-				spin["length"][1].min_value = 0.5
+				spin["length"][1].min_value = 0.5 / 0.3048
 			if String(entity["id"]).begins_with("build_"):
 				spin["s"][0].visible = false
 		elif kind == "pond":
@@ -1397,11 +1493,11 @@ func selection_changed() -> void:
 		elif kind == "slab":
 			prop_title.text = {"roof": "Custom roof", "floor": "Custom floor", "fill": "Image fill"}[entity["t"]] + extra
 			spin["y"][0].visible = true
-			spin["y"][1].value = float(entity.get("y", 0.0))
+			spin["y"][1].value = float(entity.get("y", 0.0)) / 0.3048
 		elif kind == "wall":
 			prop_title.text = "Wall (%d points)%s" % [entity["p"].size(), extra]
 			spin["y"][0].visible = true
-			spin["y"][1].value = float(entity.get("y", 0.0))
+			spin["y"][1].value = float(entity.get("y", 0.0)) / 0.3048
 			style_pick.visible = true
 			style_pick.clear()
 			for key in MAP_LAYOUT.WALLS:
@@ -1414,17 +1510,24 @@ func selection_changed() -> void:
 		else:
 			prop_title.text = "Road (%d points)%s" % [entity["p"].size(), extra]
 			spin["s"][0].visible = true
-			spin["s"][1].min_value = 3.0
-			spin["s"][1].max_value = 16.0
-			spin["s"][1].value = float(entity.get("w", 6.0))
+			spin["s"][1].min_value = 3.0 / 0.3048
+			spin["s"][1].suffix = "ft"
+			spin["s"][1].max_value = 16.0 / 0.3048
+			spin["s"][1].value = float(entity.get("w", 6.0)) / 0.3048
 			closed_check.visible = true
 			closed_check.text = "Sidewalks"
 			closed_check.button_pressed = bool(entity.get("walk", true))
 	if not has or entities[selection[0]].get("k", "prop") != "road":
 		spin["s"][1].min_value = 0.3
+		spin["s"][1].suffix = ""
 		spin["s"][1].max_value = 3.0
 		closed_check.text = "Closed loop"
 	info.text = "%d objects on the map" % entities.size()
+	if destruction_label != null:
+		destruction_label.text = destruction_description()
+		glass_picker.visible = not selection.is_empty() and String(entities[selection[0]].get("id","")).begins_with("build_window")
+		if glass_picker.visible:
+			glass_picker.select(["build_window","build_window_glass","build_window_damaged","build_window_reinforced"].find(entities[selection[0]].get("id")))
 	suppress_ui = false
 
 func update_texture_picker() -> void:
@@ -1736,7 +1839,7 @@ func pick(screen: Vector2) -> int:
 	var road_plane = Plane(Vector3.UP, 0.02).intersects_ray(origin, direction)
 	for index in range(entities.size()):
 		var entity: Dictionary = entities[index]
-		if not floor_visible(entity):
+		if not floor_visible(entity) or not editable(entity):
 			continue
 		var kind := String(entity.get("k", "prop"))
 		var score := INF
@@ -1985,6 +2088,11 @@ func begin_select(mouse: Vector2, event: InputEventMouseButton) -> void:
 			selection.append(hit)
 	elif not selection.has(hit):
 		selection = [hit]
+		var group = entities[hit].get("editor_group", "")
+		if group != "":
+			for i in entities.size():
+				if i != hit and entities[i].get("editor_group", "") == group and editable(entities[i]) and floor_visible(entities[i]):
+					selection.append(i)
 	selection_changed()
 	var level := float(entities[hit].get("y", 0.0))
 	var start = ground_point(mouse, level)
@@ -2072,6 +2180,13 @@ func place_here() -> void:
 		fresh["length"] = STREET_PROPS.FLAG_PROPS.DEFAULT_RADIUS
 	var index := add_entity(fresh)
 	selection = [index]
+	if brush_mode and place_id in ["grass_tile","dirt_tile","rubble_tile","tree_sapling","tree_birch","tree_maple","tree_pine","shore_grass","shore_reeds","shore_flowers"]:
+		for n in 4:
+			var copy: Dictionary = fresh.duplicate(true)
+			copy["x"] = clampf(at.x + randf_range(-3.0,3.0), -map_half, map_half)
+			copy["z"] = clampf(at.y + randf_range(-3.0,3.0), -map_half, map_half)
+			copy["r"] = randf_range(0.0,360.0)
+			selection.append(add_entity(copy))
 	selection_changed()
 
 func flag_placed(id: String) -> bool:
@@ -2181,3 +2296,173 @@ func drop_intersection() -> void:
 			rebuild_entity(index)
 	selection = [first, second]
 	selection_changed()
+
+func change_glass(index: int) -> void:
+	if suppress_ui or selection.is_empty():
+		return
+	checkpoint()
+	for i in selection:
+		if String(entities[i].get("id","")).begins_with("build_window"):
+			entities[i]["id"] = ["build_window","build_window_glass","build_window_damaged","build_window_reinforced"][index]
+	rebuild_all()
+
+func feet_text(meters: float) -> String:
+	var inches := roundi(absf(meters) / 0.0254)
+	return "%s%d ft %d in" % ["-" if meters < 0 else "", floori(inches / 12.0), inches % 12]
+
+func asset_icon(id: String) -> Texture2D:
+	var image := Image.create(48,36,false,Image.FORMAT_RGBA8)
+	image.fill(Color("#243444"))
+	var color := Color("#8db0c5")
+	if id.begins_with("glass") or "window" in id:
+		color = Color("#80c8de")
+	elif id.begins_with("tree") or "grass" in id:
+		color = Color("#6ea36b")
+	elif id.begins_with("break") or "crate" in id:
+		color = Color("#bb936c")
+	image.fill_rect(Rect2i(7,8,34,20),color.darkened(0.35))
+	image.fill_rect(Rect2i(9,6,30,18),color)
+	if "window" in id or id.begins_with("glass"):
+		image.fill_rect(Rect2i(17,9,14,12),Color("#3e6379"))
+	elif id.begins_with("tree"):
+		image.fill_rect(Rect2i(21,22,6,10),Color("#806849"))
+	return ImageTexture.create_from_image(image)
+
+func remember_asset(id: String) -> void:
+	recent_ids.erase(id)
+	recent_ids.push_front(id)
+	if recent_ids.size() > 20:
+		recent_ids.pop_back()
+	editor_prefs.set_value("assets","recent",recent_ids)
+	editor_prefs.save(PREF_FILE)
+
+func toggle_favorite() -> void:
+	if place_id.is_empty():
+		set_status("Select an asset first.")
+		return
+	if favorite_ids.has(place_id):
+		favorite_ids.erase(place_id)
+	else:
+		favorite_ids.append(place_id)
+	editor_prefs.set_value("assets","favorites",favorite_ids)
+	editor_prefs.save(PREF_FILE)
+	set_status("Favorites updated.")
+	if category_pick.selected == 0:
+		fill_palette(0)
+
+func editable(entity: Dictionary) -> bool:
+	return not entity.get("editor_locked",false) and (not story_lock or absf(float(entity.get("y",0.0))-build_level)<0.2)
+
+func group_selection() -> void:
+	if selection.size() < 2:
+		return
+	checkpoint()
+	var id := str(Time.get_ticks_usec())
+	for i in selection:
+		entities[i]["editor_group"] = id
+	set_status("Grouped %d objects." % selection.size())
+
+func ungroup_selection() -> void:
+	if selection.is_empty():
+		return
+	checkpoint()
+	for i in selection:
+		entities[i].erase("editor_group")
+
+func lock_selection() -> void:
+	if selection.is_empty():
+		return
+	checkpoint()
+	for i in selection:
+		entities[i]["editor_locked"] = true
+	selection.clear()
+	selection_changed()
+
+func unlock_all() -> void:
+	checkpoint()
+	for entity in entities:
+		entity.erase("editor_locked")
+	set_status("All objects unlocked.")
+
+func align_selection(x_axis: bool) -> void:
+	if selection.size() < 2:
+		return
+	checkpoint()
+	var first := entity_centre(entities[selection[0]])
+	for i in selection:
+		var point := entity_centre(entities[i])
+		shift_entity(entities[i],Vector2(first.x-point.x,0) if x_axis else Vector2(0,first.y-point.y))
+	rebuild_all()
+
+func measure_selection() -> void:
+	if selection.size() < 2:
+		set_status("Select two objects to measure their center distance.")
+		return
+	set_status("Distance: " + feet_text(entity_centre(entities[selection[0]]).distance_to(entity_centre(entities[selection[1]]))))
+
+func replace_selection() -> void:
+	if selection.is_empty():
+		return
+	checkpoint()
+	var count := 0
+	for i in selection:
+		var entity: Dictionary = entities[i]
+		var id := String(entity.get("id",""))
+		if REPLACEMENTS.has(id):
+			entity["id"] = REPLACEMENTS[id]
+			count += 1
+	rebuild_all()
+	set_status("Replaced %d objects with destructible variants." % count)
+
+func destruction_description() -> String:
+	if selection.is_empty():
+		return ""
+	var id := String(entities[selection[0]].get("id",""))
+	if id.begins_with("glass_") or id.begins_with("break_") or id.begins_with("build_window_"):
+		return "Destructible • " + ("Reinforced glass: 3 hits" if id == "build_window_reinforced" else "Material-specific durability")
+	return "Use Replace destructible for supported objects."
+
+func save_template() -> void:
+	if selection.is_empty():
+		return
+	copy_selection()
+	editor_prefs.set_value("templates","latest",clipboard.duplicate(true))
+	editor_prefs.save(PREF_FILE)
+	set_status("Building template saved.")
+
+func place_template() -> void:
+	clipboard = editor_prefs.get_value("templates","latest",[])
+	paste(cursor if cursor_valid else focus)
+
+func write_recovery() -> void:
+	var file := FileAccess.open(RECOVERY_FILE,FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify({"title":name_edit.text,"layout":current_layout()}))
+
+func recover_autosave() -> void:
+	if not FileAccess.file_exists(RECOVERY_FILE):
+		set_status("No autosave is available.")
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(RECOVERY_FILE))
+	if data is Dictionary and data.get("layout") is Dictionary:
+		ask("Restore the unsaved editor recovery copy?",func():
+			load_layout(data["layout"],String(data.get("title","Recovered map")))
+			dirty = true)
+
+func editor_command(id: int) -> void:
+	match id:
+		0:
+			var valid := MAP_LAYOUT.valid_published(current_layout())
+			set_status(("Map structure valid" if valid else "Map requires validation") + (" • High object count; performance may suffer" if entities.size() > 350 else " • %d objects" % entities.size()))
+		1: recover_autosave()
+		2: left_panel.visible = not left_panel.visible
+		3: right_panel.visible = not right_panel.visible
+		4,5:
+			var width := clampf(left_panel.offset_right + (30 if id == 4 else -30),230.0,360.0)
+			left_panel.offset_right = width
+			right_panel.offset_left = -width
+			mini_panel.offset_left = -width
+		6:
+			story_lock = not story_lock
+			selection_changed()
+			set_status("Active-story lock " + ("ON" if story_lock else "OFF"))

@@ -1406,6 +1406,9 @@ func return_home() -> void:
 	show()
 
 func open_editor() -> void:
+	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or (OS.has_feature("web") and bool(JavaScriptBridge.eval("matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0"))):
+		show_info("Map editor","Map editing is available on desktop only.")
+		return
 	editor = MAP_EDITOR.new()
 	editor.dev_images = can_use_dev()
 	editor.saved_maps = saved_maps.duplicate(true)
