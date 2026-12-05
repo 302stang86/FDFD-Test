@@ -11,7 +11,7 @@ const LABELS := {
 }
 
 const DESTRUCT := preload("res://destructible_prop.gd")
-var breakable: StaticBody3D
+var breakable
 var fixture: String
 var lamp: Light3D
 var bulbs: Array[StandardMaterial3D] = []
