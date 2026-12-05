@@ -118,6 +118,7 @@ var leap_scan := 0
 var arena: Node3D
 var difficulty: int
 var step_timer := 0.0
+var nav_refresh := -1.0
 var tactical_nodes: TACTICAL_NODES
 
 func _init(owner_arena: Node3D, level: int) -> void:
@@ -125,6 +126,7 @@ func _init(owner_arena: Node3D, level: int) -> void:
 	difficulty = clampi(level, 0, 2)
 
 func bake_map() -> void:
+	high_ground.clear()
 	var geometry := NavigationMeshSourceGeometryData3D.new()
 	for node in arena.find_children("*", "CollisionShape3D", true, false):
 		var collider := node as CollisionShape3D
@@ -158,16 +160,24 @@ func bake_map() -> void:
 	mesh.cell_height = 0.125
 	mesh.region_min_size = 2.0
 	NavigationServer3D.bake_from_source_geometry_data(mesh, geometry)
-	nav_region = NavigationRegion3D.new()
-	nav_region.navigation_mesh = mesh
-	var nav_map := NavigationServer3D.map_create()
-	NavigationServer3D.map_set_use_async_iterations(nav_map, false)
-	NavigationServer3D.map_set_cell_height(nav_map, mesh.cell_height)
-	NavigationServer3D.map_set_cell_size(nav_map, mesh.cell_size)
-	NavigationServer3D.map_set_active(nav_map, true)
-	nav_region.set_navigation_map(nav_map)
-	nav_region.tree_exited.connect(func(): NavigationServer3D.free_rid(nav_map))
-	arena.add_child(nav_region)
+	if is_instance_valid(nav_region):
+		nav_region.navigation_mesh = mesh
+		for state in states.values():
+			state.path = PackedVector3Array()
+			state.path_index = 0
+			state.destination = Vector3.INF
+			state.think_left = 0.0
+	else:
+		nav_region = NavigationRegion3D.new()
+		nav_region.navigation_mesh = mesh
+		var nav_map := NavigationServer3D.map_create()
+		NavigationServer3D.map_set_use_async_iterations(nav_map, false)
+		NavigationServer3D.map_set_cell_height(nav_map, mesh.cell_height)
+		NavigationServer3D.map_set_cell_size(nav_map, mesh.cell_size)
+		NavigationServer3D.map_set_active(nav_map, true)
+		nav_region.set_navigation_map(nav_map)
+		nav_region.tree_exited.connect(func(): NavigationServer3D.free_rid(nav_map))
+		arena.add_child(nav_region)
 	tactical_nodes = TACTICAL_NODES.new(arena)
 	# Perches come from level surfaces only, so marksmen do not camp halfway up a stair.
 	var vertices := mesh.get_vertices()
@@ -280,7 +290,16 @@ func hit(bot: CharacterBody3D, from: Vector3) -> void:
 	end_lurk(bot_state)
 	bot_state.strafe_left = 0.0
 
+func request_nav_refresh() -> void:
+	if is_instance_valid(nav_region):
+		nav_refresh = 0.8 if nav_refresh < 0.0 else nav_refresh
+
 func update(delta: float) -> void:
+	if nav_refresh >= 0.0:
+		nav_refresh -= delta
+		if nav_refresh <= 0.0:
+			nav_refresh = -1.0
+			bake_map()
 	for team in team_reports.keys():
 		team_reports[team]["remaining"] -= delta
 		if team_reports[team]["remaining"] <= 0.0:
@@ -825,6 +844,9 @@ func choose_action(bot: CharacterBody3D, state: BotState, visible: bool) -> Stri
 		"cover": -1.0 if lost else (2.7 if visible else 1.1) + float(state.personality[6]) * 1.45 + (0.8 if wounded else 0.0) + (6.0 if state.reload_left > 0.0 else 0.0) + (4.0 if state.reposition_left > 0.0 else 0.0),
 		"retreat": (4.8 if wounded and (state.reposition_left > -2.0 or state.visible_count > 1) else 0.0) + pressure * 2.6,
 	}
+	if state.reload_left > 0.0:
+		scores["cover"] += 2.0
+		scores["engage"] -= 3.0
 	var best := "search"
 	var highest := -INF
 	for action in scores:

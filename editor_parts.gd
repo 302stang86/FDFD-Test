@@ -26,6 +26,7 @@ const LABELS := {
 	"tree_pine": "Tall pine", "tree_oak": "Large oak",
 	"build_wall": "Wall (4 m)", "build_wall_brick": "Worn brick wall", "build_wall_plaster": "Weathered plaster wall", "build_wall_wood": "Wood panel wall", "build_wall_tile": "Ceramic wall", "build_doorway": "Open doorway",
 	"build_window": "Open window wall", "build_window_glass": "Window wall • breakable glass", "build_window_damaged": "Window wall • damaged glass", "build_window_reinforced": "Window wall • reinforced glass",
+	"break_car": "Car • breakable windows and tires", "break_van": "Van • breakable windows and tires",
 	"glass_bus_stop": "Glass bus stop", "glass_storefront": "Glass storefront", "glass_partition": "Glass office partition", "glass_booth": "Glass security booth", "glass_advertising": "Glass advertising display", "glass_cabinet": "Glass display cabinet", "break_crate": "Breakable wooden crate", "break_pallet": "Breakable pallet stack", "break_plywood": "Breakable plywood barrier", "break_cardboard": "Breakable cardboard boxes", "break_fence": "Breakable wooden fence", "break_plastic": "Breakable plastic barricade", "break_pot": "Breakable ceramic planter", "build_collapsed": "Partially collapsed brick wall",
 	"build_straight_stairs": "Straight stairs (one story)", "build_l_stairs": "L-shaped stairs (one story)",
 	"build_ramp": "Ramp (one story)",
@@ -55,6 +56,8 @@ static func build(id: String, width := 4.0) -> Node3D:
 				mesh.material_override.set_shader_parameter("surface_style",styles[id][1])
 		"build_doorway", "build_window", "build_window_glass", "build_window_damaged", "build_window_reinforced":
 			build_open_wall(root, id, width)
+		"break_car", "break_van":
+			build_breakable_vehicle(root, id == "break_van")
 		"glass_bus_stop", "glass_storefront", "glass_partition", "glass_booth", "glass_advertising", "glass_cabinet", "break_crate", "break_pallet", "break_plywood", "break_cardboard", "break_fence", "break_plastic", "break_pot":
 			build_destructible(root, id)
 		"build_collapsed":
@@ -401,3 +404,17 @@ static func build_destructible(root: StaticBody3D, id: String) -> void:
 	var value: Array = config[id]
 	var size: Vector3 = value[0]
 	DESTRUCT.create(root, Vector3(0, size.y / 2.0, 0), size, value[1], value[2], value[3])
+
+static func build_breakable_vehicle(root: StaticBody3D, van: bool) -> void:
+	var body_color := Color("#596979") if van else Color("#6f6e68")
+	var length := 4.6 if van else 4.0
+	var cabin_height := 1.0 if van else 0.65
+	block(root, Vector3(0,0.48,0),Vector3(1.8,0.55,length),body_color,true)
+	block(root, Vector3(0,0.84+cabin_height,0),Vector3(1.72,0.12,2.1),body_color,true)
+	for x in [-1.0,1.0]:
+		for z in [-1.0,1.0]:
+			block(root,Vector3(x*0.81,0.84+cabin_height*0.5,z),Vector3(0.1,cabin_height,0.12),body_color,true)
+			DESTRUCT.create(root,Vector3(x*0.92,0.32,z*1.35),Vector3(0.26,0.55,0.55),Color("#292b2d"),4,"rubber")
+		DESTRUCT.create(root,Vector3(x*0.84,0.84+cabin_height*0.5,0),Vector3(0.035,cabin_height,1.9),Color(0.48,0.76,0.88,0.30),1,"glass",true)
+	for z in [-1.0,1.0]:
+		DESTRUCT.create(root,Vector3(0,0.84+cabin_height*0.5,z),Vector3(1.6,cabin_height,0.035),Color(0.48,0.76,0.88,0.30),1,"glass",true)

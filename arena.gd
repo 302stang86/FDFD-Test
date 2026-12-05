@@ -135,6 +135,12 @@ var hud: Label
 var compass_label: Label
 var damage_label: Label
 var damage_left := 0.0
+var minimap: Control
+var casing_root: Node3D
+var slide_left := 0.0
+var lean_offset := 0.0
+var slide_direction := Vector3.ZERO
+var was_crouch_held := false
 var damage_source := Vector3.ZERO
 var loss_popup: ColorRect
 var return_button: Button
@@ -318,6 +324,16 @@ func _ready() -> void:
 	hud.add_theme_constant_override("outline_size", 6)
 	overlay.add_child(hud)
 	create_hit_counter(overlay)
+	minimap = preload("res://combat_minimap.gd").new()
+	minimap.arena = self
+	overlay.add_child(minimap)
+	minimap.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	minimap.offset_left = -150
+	minimap.offset_right = -14
+	minimap.offset_top = 14
+	minimap.offset_bottom = 150
+	casing_root = Node3D.new()
+	add_child(casing_root)
 	compass_label = Label.new()
 	compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	compass_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -576,6 +592,13 @@ func random_spawn_positions(enemy_count: int, ally_count: int) -> Array[Vector3]
 	return positions
 
 func start_match() -> void:
+	slide_left = 0.0
+	lean_offset = 0.0
+	camera.position.x = 0.0
+	camera.rotation.z = 0.0
+	was_crouch_held = false
+	if is_instance_valid(bot_ai):
+		bot_ai.request_nav_refresh()
 	for object in get_tree().get_nodes_in_group("destructible_props"):
 		if is_ancestor_of(object):
 			object.reset_damage()
@@ -873,7 +896,16 @@ func _physics_process(delta: float) -> void:
 	var jump_pressed := jump_held and not was_jump_held
 	if touch != null:
 		jump_pressed = touch.consume("JUMP") or jump_pressed
+	var crouch_held := touch.held("CROUCH") if touch != null else key_held("crouch")
+	var sprint_held_before := touch.held("SPRINT") if touch != null else key_held("sprint")
+	if crouch_held and not was_crouch_held and sprint_held_before and not crouched and player.is_on_floor() and not player.climbing and direction.z < -0.1 and stamina >= 15.0:
+		slide_left = 0.55
+		slide_direction = (player.basis * direction.normalized()).normalized()
+		stamina -= 15.0
+	was_crouch_held = crouch_held
 	update_crouch(delta)
+	if slide_left > 0.0:
+		set_crouched(true)
 	var sprint_held := touch.held("SPRINT") if touch != null else key_held("sprint")
 	var sprinting := sprint_held and direction.z < -0.1 and not crouched and not player.climbing and player.is_on_floor() and not sprint_locked and not fire_held() and reload <= 0.0
 	stamina = move_toward(stamina, 0.0 if sprinting else 100.0, delta * (20.0 if sprinting else 14.0))
@@ -882,6 +914,11 @@ func _physics_process(delta: float) -> void:
 	elif stamina >= 30.0:
 		sprint_locked = false
 	var movement := player.basis * direction.limit_length() * (CROUCH_SPEED if crouched else (SPRINT_SPEED if sprinting else SPEED))
+	if slide_left > 0.0:
+		slide_left = maxf(0.0, slide_left - delta)
+		movement = slide_direction * lerpf(3.0, 7.0, slide_left / 0.55)
+		if not player.is_on_floor():
+			slide_left = 0.0
 	if update_climbing(-direction.z, jump_pressed):
 		movement = Vector3.ZERO
 		coyote_left = 0.0
@@ -897,11 +934,26 @@ func _physics_process(delta: float) -> void:
 			coyote_left = COYOTE_SECONDS if player.is_on_floor() else maxf(0.0, coyote_left - delta)
 			jump_buffer_left = JUMP_BUFFER_SECONDS if jump_pressed else maxf(0.0, jump_buffer_left - delta)
 			if coyote_left > 0.0 and jump_buffer_left > 0.0:
+				var forward := Vector3(movement.x, 0.0, movement.z).normalized()
+				if not forward.is_zero_approx() and TRAVERSAL.can_jump(player, forward):
+					player.velocity.x = forward.x * TRAVERSAL.JUMP_TRAVEL_SPEED
+					player.velocity.z = forward.z * TRAVERSAL.JUMP_TRAVEL_SPEED
 				player.velocity.y = TRAVERSAL.JUMP_SPEED
 				coyote_left = 0.0
 				jump_buffer_left = 0.0
 		TRAVERSAL.step_up(player, delta)
 	player.move_and_slide()
+	var lean_target := 0.0
+	if touch == null and not player.climbing and slide_left <= 0.0:
+		lean_target = (float(key_held("lean_right")) - float(key_held("lean_left"))) * 0.22
+	var next_lean := move_toward(lean_offset, lean_target, delta * 1.5)
+	var centre := player.global_position + Vector3.UP * camera.position.y
+	var probe := centre + player.global_basis.x * next_lean
+	if not trace(centre, probe, player.get_rid()).is_empty():
+		next_lean = 0.0
+	lean_offset = next_lean
+	camera.position.x = lean_offset
+	camera.rotation.z = -lean_offset * 0.45
 	var aiming := (touch.aiming() if touch != null else (Input.is_mouse_button_pressed(pointer_settings.aim) or key_held("aim"))) and reload <= 0.0
 	var reload_progress := 1.0 - reload / float(RELOAD_TIMES[marker_id]) if reload > 0.0 else 0.0
 	marker_view.animate(delta, aiming, reload_progress, movement.length() > 0.1 and player.is_on_floor())
@@ -1099,6 +1151,7 @@ func shoot(aiming: bool) -> void:
 			begin_reload()
 	cooldown += SHOT_INTERVALS[marker_id] * fire_interval_scale(player)
 	shot_audio.play()
+	spawn_casing()
 	marker_view.punch()
 	crosshair.fired()
 	var origin := camera.global_position
@@ -1391,6 +1444,8 @@ func advance_paintballs(delta: float) -> void:
 			if is_instance_valid(spatial_audio):
 				spatial_audio.material_impact(contact, camera.global_position, prop.material_kind, broke)
 			if broke:
+				if prop.original_layer == 1 and is_instance_valid(bot_ai):
+					bot_ai.request_nav_refresh()
 				spawn_break_fragments(contact, prop.material_kind)
 			if broke and prop.material_kind == "glass":
 				ball.distance_left -= origin.distance_to(contact) + 0.05
@@ -2001,6 +2056,8 @@ func flash_edges(strength: float) -> void:
 	edge_glow = maxf(edge_glow, strength)
 
 func _process(delta: float) -> void:
+	if is_instance_valid(minimap):
+		minimap.queue_redraw()
 	if is_instance_valid(compass_label) and is_instance_valid(player):
 		var heading := fposmod(rad_to_deg(-player.rotation.y), 360.0)
 		var direction: String = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][int(round(heading / 45.0)) % 8]
@@ -2168,3 +2225,23 @@ func spawn_break_fragments(point: Vector3, kind: String) -> void:
 		var tween := shard.create_tween()
 		tween.tween_property(shard, "position", to_local(end), 0.45)
 		tween.tween_callback(shard.queue_free)
+
+func spawn_casing() -> void:
+	if not is_instance_valid(casing_root) or casing_root.get_child_count() >= (12 if mobile_mode else 30):
+		return
+	var casing := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.009
+	mesh.bottom_radius = 0.009
+	mesh.height = 0.038
+	mesh.radial_segments = 6
+	casing.mesh = mesh
+	casing.material_override = paint_material(Color("#d6ad58"))
+	casing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	casing_root.add_child(casing)
+	casing.global_position = camera.global_position + camera.global_basis.x * 0.21 - camera.global_basis.z * 0.36 - Vector3.UP * 0.14
+	var end := casing.position + camera.global_basis.x * 0.9 - Vector3.UP * 0.8
+	var tween := casing.create_tween().set_parallel(true)
+	tween.tween_property(casing, "position", end, 0.55)
+	tween.tween_property(casing, "rotation", Vector3(4.0, 2.5, 5.0), 0.55)
+	tween.chain().tween_callback(casing.queue_free)
