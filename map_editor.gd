@@ -32,6 +32,7 @@ var categories := {
 	"Street furniture": ["hydrant", "trash_can", "bench", "planter", "hedge", "bus_stop", "vending_climb", "billboard", "gazebo", "fire_escape"],
 	"Climbable": ["container_20ft", "container_40ft", "dumpster_climb", "pallet_stairs", "jersey_stack", "retaining_wall", "transformer_climb", "planter_tier"],
 	"Hideouts (enterable)": ["porta_potty", "cargo_trailer", "container_interior", "dumpster_hideout", "bus_shelter_enclosed", "payphone_booth", "utility_cabinet", "construction_tent", "van_camper", "culvert"],
+	"Destructible objects": ["build_window_glass", "build_window_damaged", "build_window_reinforced", "glass_bus_stop", "glass_storefront", "glass_partition", "glass_booth", "glass_advertising", "glass_cabinet", "break_crate", "break_pallet", "break_plywood", "break_cardboard", "break_fence", "break_plastic", "break_pot"],
 	"Objectives": ["flag_red", "flag_blue", "flag_green"],
 	"Lighting & effects": ["ground_flare", "burning_barrel"] + STREET_PROPS.LIGHTS.LABELS.keys(),
 	"House furniture": STREET_PROPS.EDITOR_PARTS.FURNITURE.keys(),

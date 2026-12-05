@@ -78,3 +78,7 @@ func update_steps(actors: Array, listener: Vector3, delta: float, active: bool) 
 	for id in step_state.keys():
 		if not seen.has(id):
 			step_state.erase(id)
+
+func material_impact(point: Vector3, listener: Vector3, kind: String, broken: bool) -> void:
+	var pitch := 1.9 if kind == "glass" else (1.2 if kind == "ceramic" else 0.75)
+	play_at(point, listener, step_stream, 28.0 if broken else 16.0, -5.0 if broken else -13.0, pitch, 3.5)

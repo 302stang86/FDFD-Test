@@ -43,6 +43,7 @@ const SUPPLY_DROPS := preload("res://supply_drops.gd")
 const MAP_LAYOUT := preload("res://map_layout.gd")
 const SPLAT_SECONDS := 4.0
 const PAINT_SPLAT := preload("res://paint_splat.gd")
+const DESTRUCT := preload("res://destructible_prop.gd")
 const BULLET_IMPACT := preload("res://bullet_impact.gd")
 const LAUNCHER_SPLIT_DISTANCE := 1.0
 const LAUNCHER_SPREAD_RADIUS := 0.34
@@ -434,7 +435,7 @@ func actor(point: Vector3, is_bot: bool = false, team: int = 0, skin: int = 0) -
 	add_child(body)
 	body.position = point
 	body.floor_snap_length = 0.35
-	body.collision_mask |= MAP_LAYOUT.PARTS.WINDOW_BARRIER | PONDS.WALK_BARRIER
+	body.collision_mask |= MAP_LAYOUT.PARTS.WINDOW_BARRIER | PONDS.WALK_BARRIER | DESTRUCT.GLASS_LAYER
 	return body
 
 func add_bot_part(body: CharacterBody3D, point: Vector3, dimensions: Vector3) -> void:
@@ -551,6 +552,9 @@ func random_spawn_positions(enemy_count: int, ally_count: int) -> Array[Vector3]
 	return positions
 
 func start_match() -> void:
+	for object in get_tree().get_nodes_in_group("destructible_props"):
+		if is_ancestor_of(object):
+			object.reset_damage()
 	var enemy_count := 6 if six_vs_six else (3 if team_match else 5)
 	var ally_count := enemy_count - 1 if team_match else 0
 	var locations := random_spawn_positions(enemy_count, ally_count) if online_client == null else (coop_spawn_points() if online_coop else duel_spawn_points())
@@ -953,8 +957,11 @@ func has_standing_room() -> bool:
 	query.collision_mask = player.collision_mask
 	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
-func trace(from: Vector3, to: Vector3, excluded: RID) -> Dictionary:
-	var ray := PhysicsRayQueryParameters3D.create(from, to, 0xffffffff ^ (MAP_LAYOUT.PARTS.WINDOW_BARRIER | PONDS.WALK_BARRIER))
+func trace(from: Vector3, to: Vector3, excluded: RID, projectile := false) -> Dictionary:
+	var mask := 0xffffffff ^ (MAP_LAYOUT.PARTS.WINDOW_BARRIER | PONDS.WALK_BARRIER)
+	if not projectile:
+		mask &= ~DESTRUCT.GLASS_LAYER
+	var ray := PhysicsRayQueryParameters3D.create(from, to, mask)
 	ray.exclude = [excluded]
 	return get_world_3d().direct_space_state.intersect_ray(ray)
 
@@ -1352,7 +1359,22 @@ func advance_paintballs(delta: float) -> void:
 		var direction := ball.velocity.normalized()
 		var travel := minf(ball.velocity.length() * delta, ball.distance_left)
 		var lookahead := minf(travel + LAUNCHER_SPLIT_DISTANCE, ball.distance_left) if ball.can_split else travel
-		var hit := trace(origin, origin + direction * lookahead, ball.excluded)
+		var hit := trace(origin, origin + direction * lookahead, ball.excluded, true)
+		if not hit.is_empty() and not ball.can_split and hit["collider"] is DESTRUCT:
+			var prop = hit["collider"]
+			var contact: Vector3 = hit["position"]
+			var broke: bool = prop.strike()
+			if is_instance_valid(spatial_audio):
+				spatial_audio.material_impact(contact, camera.global_position, prop.material_kind, broke)
+			if broke:
+				spawn_break_fragments(contact, prop.material_kind)
+			if broke and prop.material_kind == "glass":
+				ball.distance_left -= origin.distance_to(contact) + 0.05
+				ball.mesh.global_position = contact + direction * 0.05
+				continue
+			ball.mesh.queue_free()
+			paintballs.remove_at(index)
+			continue
 		if ball.can_split and not hit.is_empty():
 			var contact: Vector3 = hit["position"]
 			var split_after := maxf(0.0, origin.distance_to(contact) - LAUNCHER_SPLIT_DISTANCE)
@@ -2089,3 +2111,19 @@ func make_reload_sound() -> AudioStreamWAV:
 		data.encode_s16(i * 2, roundi(sin(time * TAU * 780.0) * pulse * 14000.0))
 	wav.data = data
 	return wav
+
+func spawn_break_fragments(point: Vector3, kind: String) -> void:
+	var color := Color("#b0e5ee") if kind == "glass" else (Color("#ad906a") if kind in ["wood", "cardboard"] else Color("#bd9873"))
+	for i in (5 if mobile_mode else 9):
+		var shard := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.045, 0.08, 0.025) if kind == "glass" else Vector3(0.07, 0.05, 0.045)
+		shard.mesh = mesh
+		shard.material_override = paint_material(color)
+		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(shard)
+		shard.global_position = point
+		var end := point + Vector3(randf_range(-0.8, 0.8), -0.8, randf_range(-0.8, 0.8))
+		var tween := shard.create_tween()
+		tween.tween_property(shard, "position", to_local(end), 0.45)
+		tween.tween_callback(shard.queue_free)

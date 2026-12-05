@@ -7,8 +7,9 @@ const STORY_COUNT := 4
 const STAIR_WIDTH := 1.8
 const STAIR_WALL := 0.12
 const STAIR_GUARD := 1.0 # wall height above the upper floor
+const DESTRUCT := preload("res://destructible_prop.gd")
 const WINDOW_BARRIER := 1 << 19
-const WALL_IDS := ["build_wall", "build_wall_brick", "build_wall_plaster", "build_wall_wood", "build_wall_tile", "build_doorway", "build_window", "build_collapsed"]
+const WALL_IDS := ["build_wall", "build_wall_brick", "build_wall_plaster", "build_wall_wood", "build_wall_tile", "build_doorway", "build_window", "build_window_glass", "build_window_damaged", "build_window_reinforced", "build_collapsed"]
 
 const FURNITURE_ASSETS := preload("res://furniture_assets.gd")
 const FURNITURE := {
@@ -24,7 +25,8 @@ const LABELS := {
 	"tree_sapling": "Small sapling", "tree_birch": "Birch", "tree_maple": "Maple",
 	"tree_pine": "Tall pine", "tree_oak": "Large oak",
 	"build_wall": "Wall (4 m)", "build_wall_brick": "Worn brick wall", "build_wall_plaster": "Weathered plaster wall", "build_wall_wood": "Wood panel wall", "build_wall_tile": "Ceramic wall", "build_doorway": "Open doorway",
-	"build_window": "Open window wall", "build_collapsed": "Partially collapsed brick wall",
+	"build_window": "Open window wall", "build_window_glass": "Window wall • breakable glass", "build_window_damaged": "Window wall • damaged glass", "build_window_reinforced": "Window wall • reinforced glass",
+	"glass_bus_stop": "Glass bus stop", "glass_storefront": "Glass storefront", "glass_partition": "Glass office partition", "glass_booth": "Glass security booth", "glass_advertising": "Glass advertising display", "glass_cabinet": "Glass display cabinet", "break_crate": "Breakable wooden crate", "break_pallet": "Breakable pallet stack", "break_plywood": "Breakable plywood barrier", "break_cardboard": "Breakable cardboard boxes", "break_fence": "Breakable wooden fence", "break_plastic": "Breakable plastic barricade", "break_pot": "Breakable ceramic planter", "build_collapsed": "Partially collapsed brick wall",
 	"build_straight_stairs": "Straight stairs (one story)", "build_l_stairs": "L-shaped stairs (one story)",
 	"build_ramp": "Ramp (one story)",
 	"build_floor": "Floor panel (4 × 4 m)", "build_roof": "Flat roof panel (4 × 4 m)",
@@ -51,8 +53,10 @@ static func build(id: String, width := 4.0) -> Node3D:
 			block(root,Vector3(0,STORY_HEIGHT/2,0),Vector3(width,STORY_HEIGHT,.24),styles[id][0],true,true)
 			for mesh in root.find_children("*","MeshInstance3D",true,false):
 				mesh.material_override.set_shader_parameter("surface_style",styles[id][1])
-		"build_doorway", "build_window":
+		"build_doorway", "build_window", "build_window_glass", "build_window_damaged", "build_window_reinforced":
 			build_open_wall(root, id, width)
+		"glass_bus_stop", "glass_storefront", "glass_partition", "glass_booth", "glass_advertising", "glass_cabinet", "break_crate", "break_pallet", "break_plywood", "break_cardboard", "break_fence", "break_plastic", "break_pot":
+			build_destructible(root, id)
 		"build_collapsed":
 			build_collapsed_wall(root, width)
 		"build_straight_stairs":
@@ -132,7 +136,7 @@ static func building_material(color: Color) -> ShaderMaterial:
 	return material
 
 static func build_open_wall(root: StaticBody3D, id: String, width: float) -> void:
-	var is_window := id == "build_window"
+	var is_window := id.begins_with("build_window")
 	var opening := minf(width * 0.64, 1.65 if is_window else 1.48)
 	var sill := 0.95 if is_window else 0.0
 	var head := 1.95 if is_window else 2.10
@@ -149,6 +153,8 @@ static func build_open_wall(root: StaticBody3D, id: String, width: float) -> voi
 		barrier.position.y = (sill + head) / 2
 		add_box_shape(barrier, Vector3(opening + 0.02, head - sill + 0.02, 0.24))
 		root.add_child(barrier)
+		if id != "build_window":
+			DESTRUCT.create(root, Vector3(0, (sill + head) / 2.0, 0), Vector3(opening, head - sill, 0.035), Color(0.48, 0.76, 0.88, 0.28), 3 if id == "build_window_reinforced" else 1, "glass", true, id == "build_window_damaged")
 
 	# Keep the trim on the wall faces so the opening and its collider stay clear.
 	var trim := Color("#484139") if is_window else Color("#64513c")
@@ -359,3 +365,39 @@ static func build_furniture(root: StaticBody3D, id: String) -> void:
 			if id != "old_bookshelf":
 				block(furnishing, Vector3(0, 0.24, -0.28), Vector3(width - 0.12, 0.27, 0.18), wood.lightened(0.12), true)
 				block(furnishing, Vector3(0, 0.28, -0.39), Vector3(0.23, 0.032, 0.07), dark, false)
+
+static func build_destructible(root: StaticBody3D, id: String) -> void:
+	var frame := Color("#586772")
+	var tint := Color(0.48, 0.76, 0.88, 0.28)
+	if id.begins_with("glass_"):
+		var width := 3.6 if id in ["glass_bus_stop", "glass_storefront"] else (2.2 if id == "glass_partition" else 1.25)
+		var height := 2.3 if id != "glass_cabinet" else 1.15
+		var depth := 1.45 if id in ["glass_bus_stop", "glass_booth"] else (0.65 if id == "glass_cabinet" else 0.20)
+		for x in [-1.0, 1.0]:
+			block(root, Vector3(x * width / 2.0, height / 2.0, -depth / 2.0), Vector3(0.09, height, 0.09), frame, true)
+		block(root, Vector3(0, height, -depth / 2.0), Vector3(width + 0.1, 0.10, 0.1), frame, true)
+		block(root, Vector3(0, 0.12, -depth / 2.0), Vector3(width, 0.24, 0.1), frame, true)
+		var panels := 3 if width > 3.0 else 1
+		for i in panels:
+			var x := -width / 2.0 + width * (i + 0.5) / panels
+			DESTRUCT.create(root, Vector3(x, (height + 0.24) / 2.0, -depth / 2.0), Vector3(width / panels - 0.035, height - 0.24, 0.035), tint, 1, "glass", true)
+		if id in ["glass_bus_stop", "glass_booth", "glass_cabinet"]:
+			for side in [-1.0, 1.0]:
+				block(root, Vector3(side * width / 2.0, height / 2.0, depth / 2.0), Vector3(0.09, height, 0.09), frame, true)
+				DESTRUCT.create(root, Vector3(side * width / 2.0, (height + 0.24) / 2.0, 0), Vector3(0.035, height - 0.24, depth), tint, 1, "glass", true)
+			block(root, Vector3(0, height + 0.06, 0), Vector3(width + 0.24, 0.12, depth + 0.24), frame, true)
+		if id == "glass_bus_stop":
+			block(root, Vector3(0, 0.48, -0.32), Vector3(width - 0.4, 0.12, 0.4), frame, true)
+		return
+	var config := {
+		"break_crate": [Vector3(1.5,1.3,1.5), Color("#87674a"), 8, "wood"],
+		"break_pallet": [Vector3(1.2,0.7,0.9), Color("#9a7953"), 6, "wood"],
+		"break_plywood": [Vector3(2.4,1.6,0.14), Color("#a9875a"), 6, "wood"],
+		"break_cardboard": [Vector3(1.1,0.9,0.9), Color("#b29465"), 2, "cardboard"],
+		"break_fence": [Vector3(3.0,1.8,0.13), Color("#785d43"), 6, "wood"],
+		"break_plastic": [Vector3(1.8,0.95,0.45), Color("#d87b32"), 4, "plastic"],
+		"break_pot": [Vector3(0.55,0.55,0.55), Color("#a55b43"), 2, "ceramic"]
+	}
+	var value: Array = config[id]
+	var size: Vector3 = value[0]
+	DESTRUCT.create(root, Vector3(0, size.y / 2.0, 0), size, value[1], value[2], value[3])

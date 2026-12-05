@@ -30,6 +30,9 @@ const WALLS := {
 	"build_wall_tile": {"label": "Ceramic wall", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
 	"build_doorway": {"label": "Open doorway", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
 	"build_window": {"label": "Open window wall", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
+	"build_window_glass": {"label": "Breakable glass window", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
+	"build_window_damaged": {"label": "Damaged glass window", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
+	"build_window_reinforced": {"label": "Reinforced glass window", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
 	"build_collapsed": {"label": "Partially collapsed brick", "h": PARTS.STORY_HEIGHT, "part": true, "t": 0.24},
 }
 const ROADS := {
