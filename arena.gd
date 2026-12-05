@@ -992,6 +992,8 @@ func clear_trigger() -> void:
 
 func update_trigger(delta: float, held: bool, aiming: bool) -> void:
 	var mode: int = MARKERS.MODES[marker_id]
+	if touch != null and held and not hold_armed and shots_queued == 0 and reload <= 0.0 and cooldown <= 0.0 and ammo > 0:
+		fire_requested = true
 	if fire_requested:
 		fire_requested = false
 		if shots_queued == 0 and not hold_armed and reload <= 0.0:
@@ -1120,11 +1122,14 @@ func update_online_duel(delta: float) -> void:
 	if countdown_left > 0.0 or coop_round_result != 0:
 		return
 	for shot in packet.get("s", []):
+		if not shot is Array or shot.size() != 7:
+			continue
 		var from := Vector3(shot[0], shot[1], shot[2])
 		var to := Vector3(shot[3], shot[4], shot[5])
 		var marker := int(shot[6])
-		if marker >= 0 and marker < PROJECTILE_SPEEDS.size() and from.distance_to(opponent_target) < 4.0 and to.distance_to(from) <= 75.0:
+		if from.is_finite() and to.is_finite() and marker >= 0 and marker < PROJECTILE_SPEEDS.size() and from.distance_to(opponent_target) < 4.0 and to.distance_to(from) <= 75.0:
 			launch_paintball(from, to, opponent.get_rid(), 0 if online_coop else 1, marker)
+			opponent.get_meta("paint_sprite").play_action("Fire", 1, minf(0.22, SHOT_INTERVALS[marker]))
 
 func coop_snapshot() -> Array:
 	var slots := []
@@ -1204,13 +1209,19 @@ func eliminate_coop_player() -> void:
 
 func play_remote_bot_shots(shots: Array) -> void:
 	for shot in shots:
+		if not shot is Array or shot.size() != 8:
+			continue
 		var index := int(shot[0])
 		var marker := int(shot[7])
 		if index < 0 or index >= coop_slots.size() or marker < 0 or marker >= PROJECTILE_SPEEDS.size():
 			continue
 		var bot := coop_slots[index]
 		if is_instance_valid(bot):
-			launch_paintball(Vector3(shot[1], shot[2], shot[3]), Vector3(shot[4], shot[5], shot[6]), bot.get_rid(), 1, marker)
+			var from := Vector3(shot[1], shot[2], shot[3])
+			var to := Vector3(shot[4], shot[5], shot[6])
+			if from.is_finite() and to.is_finite() and from.distance_to(bot.position) < 4.0 and to.distance_to(from) <= 75.0:
+				launch_paintball(from, to, bot.get_rid(), 1, marker)
+				bot.get_meta("paint_sprite").play_action("Fire", 1, minf(0.22, SHOT_INTERVALS[marker]))
 
 func launch_paintball(from: Vector3, to: Vector3, excluded: RID, team: int, marker: int, paint := Color.TRANSPARENT) -> void:
 	# One sound per trigger, including remote shots and bots firing at one another.
@@ -1590,6 +1601,11 @@ func paint_material(color: Color) -> StandardMaterial3D:
 func add_splat(point: Vector3, normal: Vector3, color: Color, radius: float) -> void:
 	if normal.is_zero_approx():
 		return
+	var limit := 64 if mobile_mode else 128
+	while arena_splats.get_child_count() >= limit:
+		var oldest := arena_splats.get_child(0)
+		arena_splats.remove_child(oldest)
+		oldest.queue_free()
 	var mark := PAINT_SPLAT.make(color, radius)
 	arena_splats.add_child(mark)
 	PAINT_SPLAT.place(mark, point, normal)

@@ -43,7 +43,7 @@ func reset_motion() -> void:
 	rotation = Vector3.ZERO
 
 func punch() -> void:
-	recoil = KICK[kind]
+	recoil = minf(recoil * 0.35 + KICK[kind], KICK[kind] * 1.4)
 
 func animate(delta: float, aiming: bool, reload_progress: float, moving: bool) -> void:
 	aim_blend = move_toward(aim_blend, 1.0 if aiming else 0.0, delta * 6.5)
@@ -54,7 +54,9 @@ func animate(delta: float, aiming: bool, reload_progress: float, moving: bool) -
 	var dip := sin(PI * clampf(reload_progress, 0.0, 1.0))
 	position = HIP.lerp(aim_position, aim_blend) + sway + Vector3(0.09 * dip, -0.27 * dip, recoil)
 	rotation = Vector3(0.95 * recoil - dip * 0.44, 0.18 * dip, -0.42 * dip)
-	recoil = move_toward(recoil, 0.0, delta * 0.56)
+	recoil *= exp(-delta * 11.0)
+	if recoil < 0.0001:
+		recoil = 0.0
 
 func build_hands() -> void:
 	var support: Vector3 = SUPPORT_HAND[kind]

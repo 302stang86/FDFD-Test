@@ -125,8 +125,20 @@ func update_imported_motion() -> void:
 	elif ground_speed > 0.35:
 		action = "Run" if ground_speed > 3.0 else "Walk"
 	var clip := StringName("FDFD_" + action)
+	if not imported_animation.has_animation(clip):
+		clip = &"FDFD_Idle"
+	if not imported_animation.has_animation(clip):
+		return
+	var rate := 1.0
+	if action == "Walk":
+		rate = clampf(ground_speed / 2.0, 0.65, 1.5)
+	elif action == "Run":
+		rate = clampf(ground_speed / 4.5, 0.75, 1.35)
+	elif action == "CrouchWalk":
+		rate = clampf(ground_speed / 1.6, 0.65, 1.5)
 	if imported_animation.current_animation != clip:
 		imported_animation.play(clip, 0.13)
+	imported_animation.speed_scale = rate
 
 func set_climbing(enabled: bool) -> void:
 	climbing = enabled
@@ -134,8 +146,11 @@ func set_climbing(enabled: bool) -> void:
 func play_action(action: String, priority: int, duration := 0.0) -> void:
 	if imported_animation == null or eliminated or priority < action_priority:
 		return
-	action_priority = priority
 	var clip := StringName("FDFD_" + ("Crouch" if crouching else "") + action)
+	if not imported_animation.has_animation(clip):
+		return
+	action_priority = priority
+	imported_animation.speed_scale = 1.0
 	var speed := imported_animation.get_animation(clip).length / duration if duration > 0.0 else 1.0
 	imported_animation.stop(true)
 	imported_animation.play(clip, 0.07, speed)
@@ -147,6 +162,9 @@ func play_elimination() -> float:
 	if ally_badge != null:
 		ally_badge.hide()
 	var clip := &"FDFD_Eliminated"
+	if not imported_animation.has_animation(clip):
+		return 0.0
+	imported_animation.speed_scale = 1.0
 	var length := imported_animation.get_animation(clip).length
 	var duration := minf(length, 2.6)
 	imported_animation.play(clip, 0.10, length / duration)

@@ -36,6 +36,7 @@ jobs:
         shell: bash
         env:
           ROSTER_PUBLISHER_URL: ${{ vars.TEST_ROSTER_PUBLISHER_URL || '' }}
+          TEST_FIREBASE_CONFIG: ${{ vars.TEST_FIREBASE_CONFIG || '' }}
         run: |
           build="build-${GITHUB_SHA:0:12}"
           site="$RUNNER_TEMP/site"
@@ -60,6 +61,10 @@ jobs:
           if [[ -n "$ROSTER_PUBLISHER_URL" ]]; then
             [[ "$ROSTER_PUBLISHER_URL" =~ ^https://[a-z0-9.-]+\.workers\.dev/?$ ]]
             sed -i "s|<head>|<head><meta name=\"field-day-roster-publisher\" content=\"$ROSTER_PUBLISHER_URL\">|" "$site/index.html"
+          fi
+          if [[ -n "$TEST_FIREBASE_CONFIG" ]]; then
+            encoded=$(printf %s "$TEST_FIREBASE_CONFIG" | base64 -w0)
+            sed -i "s|<head>|<head><meta name=\"field-day-test-firebase\" content=\"$encoded\">|" "$site/index.html"
           fi
           cat > "$site/404.html" <<EOF
           <!doctype html>

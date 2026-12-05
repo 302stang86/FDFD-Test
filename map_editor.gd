@@ -1122,7 +1122,7 @@ func refresh_terrain_mesh(collision := true) -> void:
 	if is_instance_valid(editor_spawns):
 		for marker in editor_spawns.get_children():
 			var at: Vector3 = marker.position
-			marker.position.y = 0.05 + (terrain.height_at(Vector2(at.x,at.z)*map_half/48.0) if terrain_enabled else 0.0)
+			marker.position.y = 0.05 + (terrain.surface_at(Vector2(at.x,at.z)*map_half/48.0) if terrain_enabled else 0.0)
 	if terrain_enabled:
 		terrain.recalculate(entities)
 		sculpt_mesh = terrain.build(self, int(map_half), Color("#485842"), collision)
@@ -1138,6 +1138,8 @@ func sculpt_here() -> void:
 	refresh_terrain_mesh(false)
 	for i in entities.size():
 		if entities[i].get("k") == "slab" and entities[i].get("t") == "fill":
+			refresh_ground_visual(i)
+		elif MAP_LAYOUT.TERRAIN.ground_patch(entities[i]):
 			refresh_ground_visual(i)
 		elif entities[i].get("k") == "prop" and not String(entities[i].get("id","")).begins_with("build_") and not MAP_LAYOUT.PONDS.PLANTS.has(entities[i].get("id")):
 			apply_prop(i)
@@ -1303,6 +1305,7 @@ func finish_pending_border() -> bool:
 	return tool != "border" or draft.is_empty()
 
 func test_current_map() -> void:
+	finish_terrain_stroke()
 	if finish_pending_border():
 		test_requested.emit(current_layout())
 
@@ -1315,6 +1318,7 @@ func publish_map() -> void:
 	ask("Publish “%s” so anyone can play it?" % title, func(): publish_requested.emit(title, layout))
 
 func save_map() -> void:
+	finish_terrain_stroke()
 	if not finish_pending_border():
 		return
 	var title := name_edit.text.strip_edges()

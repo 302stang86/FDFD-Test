@@ -48,8 +48,9 @@ func update_insets() -> void:
 	var window := DisplayServer.window_get_size()
 	if safe.size.x <= 0 or window.x <= 0:
 		return
-	inset_left = clampf(safe.position.x, 0.0, MAX_EDGE_INSET)
-	inset_right = clampf(float(window.x) - safe.end.x, 0.0, MAX_EDGE_INSET)
+	var ratio := size.x / float(window.x)
+	inset_left = clampf(safe.position.x * ratio, 0.0, MAX_EDGE_INSET)
+	inset_right = clampf((float(window.x) - safe.end.x) * ratio, 0.0, MAX_EDGE_INSET)
 
 func clear_input() -> void:
 	fingers.clear()
@@ -65,7 +66,7 @@ func _notification(what: int) -> void:
 		clear_input()
 
 func control_scale() -> float:
-	return clampf(minf(size.x / 680.0, size.y / 480.0), 0.40, 1.5)
+	return clampf(minf((size.x - inset_left - inset_right) / 680.0, size.y / 480.0), 0.40, 1.5)
 
 func button_radius(action: String) -> float:
 	match action:
@@ -214,7 +215,7 @@ func register_look_tap() -> void:
 func _draw() -> void:
 	var factor := control_scale()
 	var radius := MOVE_RADIUS * factor
-	var center := move_center()
+	var center := move_origin if held("move") else move_center()
 	draw_circle(center, radius, Color("#18252b9e"))
 	draw_arc(center, radius, 0, TAU, 40, Color("#ffffff89"), 2.0, true)
 	draw_circle(center + move * radius * 0.7, 22 * factor, Color("#97d8d8d0"))
