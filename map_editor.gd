@@ -99,6 +99,7 @@ var fly_yaw := 0.0
 var fly_pitch := -0.5
 var looking := false
 var panning := false
+var left_panning := false
 var cursor := Vector2.ZERO
 var cursor_valid := false
 var ghost_root: Node3D
@@ -457,7 +458,7 @@ func build_ui() -> void:
 	var tools := GridContainer.new()
 	tools.columns = 2
 	left_box.add_child(tools)
-	for entry in [["select", "1 Select"], ["wall", "2 Wall"], ["road", "3 Road"], ["intersection", "4 Intersection"], ["border", "5 Border"]]:
+	for entry in [["select", "1 Select"], ["pan", "Hand / Pan"], ["wall", "2 Wall"], ["road", "3 Road"], ["intersection", "4 Intersection"], ["border", "5 Border"]]:
 		var button := Button.new()
 		button.text = entry[1]
 		button.toggle_mode = true
@@ -845,7 +846,8 @@ func set_tool(name: String) -> void:
 		rebuild_ghost()
 	match name:
 		"terrain_raise", "terrain_lower", "terrain_smooth", "terrain_flatten": set_status("Hold left mouse to sculpt. Maximum ±4.1 ft (half a story). Floors are protected.")
-		"select": set_status("Click to select, drag to move. Alt+click a wall/road segment adds a point; Ctrl+click a point removes it.")
+		"select": set_status("Drag empty terrain to pan; drag an object to move it. Hold Space to pan anywhere.")
+		"pan": set_status("Hand tool: hold left mouse and drag to pan without editing objects.")
 		"border": set_status("Click corners, then click the first corner or press Enter to close. Drag existing corners to reshape the border.")
 		"wall": set_status("Click to add wall points (they snap to other walls so corners connect). Enter / right-click to finish. Click the first point to close a loop.")
 		"road": set_status("Click to lay road points. Enter / right-click to finish. Roads that touch get crosswalks automatically.")
@@ -906,6 +908,10 @@ func make_current() -> void:
 	camera.make_current()
 
 func _process(delta: float) -> void:
+	if left_panning and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		left_panning = false
+	if panning and not Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
+		panning = false
 	autosave_left -= delta
 	if autosave_left <= 0.0:
 		autosave_left = 12.0
@@ -915,7 +921,7 @@ func _process(delta: float) -> void:
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is SpinBox
 	var fast := 2.5 if Input.is_key_pressed(KEY_SHIFT) else 1.0
-	if not typing and move != Vector2.ZERO and not Input.is_key_pressed(KEY_CTRL):
+	if not typing and not left_panning and not panning and move != Vector2.ZERO and not Input.is_key_pressed(KEY_CTRL):
 		if top_down:
 			focus += move * zoom * 0.7 * fast * delta
 			focus = focus.clamp(Vector2(-map_half, -map_half), Vector2(map_half, map_half))
@@ -924,7 +930,7 @@ func _process(delta: float) -> void:
 			var heading := Vector3(basis.x.x, 0, basis.x.z).normalized() * move.x + Vector3(basis.z.x, 0, basis.z.z).normalized() * move.y
 			var lift := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_physical_key_pressed(KEY_C))
 			camera.position += (heading + Vector3.UP * lift) * 14.0 * fast * delta
-	elif not typing and not top_down:
+	elif not typing and not top_down and not left_panning and not panning:
 		var lift_only := float(Input.is_physical_key_pressed(KEY_SPACE)) - float(Input.is_physical_key_pressed(KEY_C))
 		camera.position.y += lift_only * 14.0 * fast * delta
 	apply_camera()
@@ -1975,6 +1981,9 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if not event.pressed:
+		if left_panning:
+			left_panning = false
+			return
 		finish_terrain_stroke()
 		if border_corner >= 0:
 			finish_border_drag()
@@ -1982,6 +1991,9 @@ func handle_mouse_button(event: InputEventMouseButton) -> void:
 		return
 	get_viewport().gui_release_focus()
 	var mouse := event.position
+	if tool == "pan" or Input.is_physical_key_pressed(KEY_SPACE):
+		left_panning = true
+		return
 	match tool:
 		"terrain_raise", "terrain_lower", "terrain_smooth", "terrain_flatten":
 			if cursor_valid and build_level == 0.0 and dev_images:
@@ -2002,7 +2014,7 @@ func handle_mouse_motion(event: InputEventMouseMotion) -> void:
 		fly_yaw -= event.relative.x * 0.003
 		fly_pitch = clampf(fly_pitch - event.relative.y * 0.003, -1.5, 1.5)
 		return
-	if panning:
+	if panning or left_panning:
 		if top_down:
 			var per_pixel := zoom / get_viewport().get_visible_rect().size.y
 			focus -= Vector2(event.relative.x, event.relative.y) * per_pixel
@@ -2025,6 +2037,7 @@ func handle_key(event: InputEventKey) -> void:
 		KEY_3: set_tool("road")
 		KEY_4: set_tool("intersection")
 		KEY_5: set_tool("border")
+		KEY_H: set_tool("pan")
 		KEY_TAB: toggle_view()
 		KEY_G: snap_check.button_pressed = not snap_on
 		KEY_ESCAPE:
@@ -2105,6 +2118,8 @@ func begin_select(mouse: Vector2, event: InputEventMouseButton) -> void:
 			return
 	var hit := pick(mouse)
 	if hit < 0:
+		if not event.shift_pressed and not event.ctrl_pressed and not event.alt_pressed:
+			left_panning = true
 		if not event.shift_pressed:
 			selection.clear()
 			selection_changed()
@@ -2122,6 +2137,8 @@ func begin_select(mouse: Vector2, event: InputEventMouseButton) -> void:
 				if i != hit and entities[i].get("editor_group", "") == group and editable(entities[i]) and floor_visible(entities[i]):
 					selection.append(i)
 	selection_changed()
+	if selection.is_empty():
+		return
 	var level := float(entities[hit].get("y", 0.0))
 	var start = ground_point(mouse, level)
 	if start == null:
