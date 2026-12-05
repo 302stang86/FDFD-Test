@@ -47,6 +47,9 @@ jobs:
           timeout 90 "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_match.gd" 2>&1 | tee "$RUNNER_TEMP/match.log"
           grep -Fq "MATCH_START_OK" "$RUNNER_TEMP/match.log"
           if grep -Eq "SCRIPT ERROR|Failed to load script" "$RUNNER_TEMP/match.log"; then exit 1; fi
+          timeout 90 "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_editor.gd" 2>&1 | tee "$RUNNER_TEMP/editor.log"
+          grep -Fq "EDITOR_SMOKE_OK" "$RUNNER_TEMP/editor.log"
+          if grep -Eq "SCRIPT ERROR|Failed to load script" "$RUNNER_TEMP/editor.log"; then exit 1; fi
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_roster.gd"
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_test_terrain.gd"
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --export-release Web "$export_dir/index.html"
