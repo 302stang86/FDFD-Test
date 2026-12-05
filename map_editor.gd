@@ -144,6 +144,7 @@ var image_buttons: HFlowContainer
 var image_dialog: FileDialog
 var image_targets: Array[Dictionary] = []
 var web_image_callback: JavaScriptObject
+var web_map_callback: JavaScriptObject
 var prop_title: Label
 var spin := {}
 var style_pick: OptionButton
@@ -435,7 +436,7 @@ func build_ui() -> void:
 	var more := MenuButton.new()
 	more.text = "Tools"
 	bar.add_child(more)
-	for label in ["Validate map", "Recover autosave", "Toggle library", "Toggle inspector", "Wider panels", "Narrower panels", "Lock to active story"]:
+	for label in ["Validate map", "Recover autosave", "Toggle library", "Toggle inspector", "Wider panels", "Narrower panels", "Lock to active story", "Export map JSON", "Import map JSON"]:
 		more.get_popup().add_item(label)
 	more.get_popup().id_pressed.connect(editor_command)
 	add_button(bar, "Exit", func(): if dirty: ask("Leave the editor? Unsaved changes will be lost.", func(): closed.emit()) else: closed.emit())
@@ -2500,6 +2501,8 @@ func editor_command(id: int) -> void:
 			story_lock = not story_lock
 			selection_changed()
 			set_status("Active-story lock " + ("ON" if story_lock else "OFF"))
+		7: export_map_json()
+		8: import_map_json()
 
 # Editor-only visual theme; gameplay menus and map data are unaffected.
 func editor_style(fill: Color, edge: Color, radius: int = 5, inset: int = 7) -> StyleBoxFlat:
@@ -2571,3 +2574,58 @@ func accent_button(button: Button, color: Color) -> void:
 	button.add_theme_stylebox_override("normal",editor_style(color,color.lightened(0.3),5,6))
 	button.add_theme_stylebox_override("hover",editor_style(color.lightened(0.15),Color("#a5d7fb"),5,6))
 	button.add_theme_stylebox_override("pressed",editor_style(color.darkened(0.12),Color("#8ecfff"),5,6))
+
+func export_map_json() -> void:
+	if not finish_pending_border():
+		return
+	var title := name_edit.text.strip_edges()
+	if title.is_empty():
+		title = "Untitled map"
+	var data := JSON.stringify({"title": title, "layout": current_layout()}, "\t")
+	if OS.has_feature("web"):
+		JavaScriptBridge.download_buffer(data.to_utf8_buffer(), title.validate_filename() + ".json", "application/json")
+		set_status("Exported " + title + " as JSON.")
+	else:
+		var path := "user://" + title.validate_filename() + ".json"
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		if file != null:
+			file.store_string(data)
+			set_status("Exported to " + ProjectSettings.globalize_path(path))
+
+func import_map_json() -> void:
+	if not OS.has_feature("web"):
+		set_status("JSON import is available in the browser editor.")
+		return
+	web_map_callback = JavaScriptBridge.create_callback(receive_map_json)
+	var window := JavaScriptBridge.get_interface("window")
+	window.fdfdImportMap = web_map_callback
+	JavaScriptBridge.eval("""
+		(() => {
+			const receive = window.fdfdImportMap;
+			delete window.fdfdImportMap;
+			const input = document.createElement('input');
+			input.type = 'file';
+			input.accept = '.json,application/json';
+			input.onchange = async () => {
+				const file = input.files?.[0];
+				if (!file || file.size > 10 * 1024 * 1024) return;
+				try { receive(await file.text()); } catch {}
+			};
+			input.click();
+		})()
+	""", true)
+
+func receive_map_json(args: Array) -> void:
+	if args.size() != 1:
+		return
+	var parsed = JSON.parse_string(String(args[0]))
+	if not parsed is Dictionary or not parsed.get("layout") is Dictionary or not MAP_LAYOUT.valid_published(parsed["layout"]):
+		set_status("Invalid map JSON or map exceeds layout limits.")
+		return
+	var title := String(parsed.get("title", "Imported map")).strip_edges().left(40)
+	if title.is_empty():
+		title = "Imported map"
+	ask("Open imported map? Current unsaved edits will be replaced. Saved maps remain unchanged.", func():
+		load_layout(parsed["layout"], title)
+		dirty = true
+		set_status("Imported " + title + ". Use Save map to save it."))
