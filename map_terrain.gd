@@ -127,6 +127,9 @@ func height_at(p: Vector2, original := false) -> float:
 	return lerpf(lerpf(h[a], h[b], q.x-x), lerpf(h[c], h[d], q.x-x), q.y-z)
 
 func sculpt(p: Vector2, radius: float, amount: float, mode: String, edge: float) -> void:
+	if radius <= 0.0 or not is_finite(radius) or not is_finite(amount):
+		return
+	edge = clampf(edge, 0.0, HALF)
 	var before := heights.duplicate()
 	for z in range(maxi(-int(edge), floori(p.y-radius)), mini(int(edge), ceili(p.y+radius)) + 1):
 		for x in range(maxi(-int(edge), floori(p.x-radius)), mini(int(edge), ceili(p.x+radius)) + 1):
@@ -173,7 +176,7 @@ func prop_offset(entity: Dictionary) -> float:
 	var id := String(entity.get("id", ""))
 	if entity.get("k") != "prop" or id.begins_with("build_") or id.begins_with("stair") or id.begins_with("ladder") or entity.get("on_floor", false) or float(entity.get("y", 0)) >= 2.5:
 		return 0.0
-	return height_at(Vector2(entity.get("x",0),entity.get("z",0)))
+	return surface_at(Vector2(entity.get("x",0),entity.get("z",0)))
 
 func prop_rotation(entity: Dictionary, rotation: Vector3) -> Vector3:
 	if String(entity.get("id")) not in ["sedan","pickup","box_truck","car_wreck","flatbed","fire_truck","tow_truck","dump_truck","police_car","suv","armored_truck"] or entity.get("on_floor",false) or float(entity.get("y",0)) >= 2.5:
@@ -181,6 +184,6 @@ func prop_rotation(entity: Dictionary, rotation: Vector3) -> Vector3:
 	var p := Vector2(entity.get("x",0),entity.get("z",0))
 	var forward := Vector2(0,1).rotated(-rotation.y)
 	var right := Vector2(1,0).rotated(-rotation.y)
-	var pitch := -atan2(height_at(p+forward)-height_at(p-forward),2.0)
-	var roll := atan2(height_at(p+right)-height_at(p-right),2.0)
+	var pitch := -atan2(surface_at(p+forward)-surface_at(p-forward),2.0)
+	var roll := atan2(surface_at(p+right)-surface_at(p-right),2.0)
 	return Vector3(rotation.x+pitch,rotation.y,rotation.z+roll)

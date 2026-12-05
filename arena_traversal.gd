@@ -7,7 +7,7 @@ const JUMP_TRAVEL_SPEED := 4.65
 
 # Sweep the full capsule up, forward, and down before stepping onto a surface.
 static func step_up(body: CharacterBody3D, delta: float) -> bool:
-	if not body.is_on_floor() or body.velocity.y > 0.0:
+	if delta <= 0.0 or not body.is_on_floor() or body.velocity.y > 0.0:
 		return false
 	var motion := Vector3(body.velocity.x, 0.0, body.velocity.z) * delta
 	if motion.is_zero_approx():
@@ -30,7 +30,11 @@ static func step_up(body: CharacterBody3D, delta: float) -> bool:
 	var height := STEP_HEIGHT + hit.get_travel().y
 	if height <= body.safe_margin:
 		return false
-	body.global_position.y += height + body.safe_margin * 2.0
+	var lift := Vector3.UP * (height + body.safe_margin * 2.0)
+	# Confirm the actual lift and next horizontal step are clear, not just the raised probe.
+	if body.test_move(start, lift) or body.test_move(start.translated(lift), motion):
+		return false
+	body.global_position += lift
 	return true
 
 # Test the same jump arc that the bot will use, including headroom and landing.

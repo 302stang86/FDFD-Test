@@ -918,7 +918,20 @@ func cover_position(bot: CharacterBody3D, threat: Vector3, retreat: bool) -> Pac
 				if not peek_path.is_empty() and peek_path[-1].distance_to(open_point) < 0.6:
 					peek = open_point
 					break
-		var score := (point.distance_to(threat) - bot.position.distance_to(threat)) * (0.7 if retreat else 0.18) - distance * 0.45
+		var path_length := bot.position.distance_to(path[0])
+		for segment in range(1, path.size()):
+			path_length += path[segment - 1].distance_to(path[segment])
+		# Prefer reachable nearby cover and avoid crowding another teammate’s position.
+		var crowding := 0.0
+		for teammate in states:
+			if teammate == bot or not is_instance_valid(teammate) or states[teammate].team != states[bot].team:
+				continue
+			var ally_cover: Vector3 = states[teammate].cover
+			var separation: float = point.distance_to(teammate.position)
+			if ally_cover.is_finite():
+				separation = minf(separation, point.distance_to(ally_cover))
+			crowding += maxf(0.0, 3.0 - separation) * 1.2
+		var score := (point.distance_to(threat) - bot.position.distance_to(threat)) * (0.7 if retreat else 0.18) - path_length * 0.45 - crowding
 		if peek.is_finite():
 			score += 0.8 if retreat else 3.8
 		if score > best_score:
