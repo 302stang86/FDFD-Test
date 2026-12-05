@@ -12,7 +12,7 @@ const LOOK_RESPONSE := 24.0
 const LOOK_MAX_RATE := 3200.0
 const LOOK_EVENT_LIMIT := 90.0
 const LOOK_BACKLOG_LIMIT := 160.0
-const BUTTONS := ["FIRE_LEFT", "FIRE_RIGHT", "AIM", "CROUCH", "JUMP", "DOOR", "SWAP", "SIDE", "RELOAD", "SPRINT", "MENU"]
+const BUTTONS := ["FIRE_LEFT", "FIRE_RIGHT", "AIM", "CROUCH", "JUMP", "DOOR", "SWAP", "SIDE", "RELOAD", "SPRINT", "DANCE", "MENU"]
 
 var fingers := {}
 var move := Vector2.ZERO
@@ -75,6 +75,7 @@ func button_radius(action: String) -> float:
 		"AIM": return 44.0
 		"CROUCH", "DOOR", "SWAP", "SIDE", "RELOAD", "SPRINT": return 40.0
 		"MENU": return 30.0
+		"DANCE": return 32.0
 		_: return BUTTON_RADIUS
 
 func button_center(action: String) -> Vector2:
@@ -91,6 +92,7 @@ func button_center(action: String) -> Vector2:
 		"SIDE": return Vector2(right - 72 * factor, size.y - 404 * factor)
 		"RELOAD": return Vector2(inset_left + 190 * factor, size.y - 245 * factor)
 		"SPRINT": return Vector2(inset_left + 215 * factor, size.y - 97 * factor)
+		"DANCE": return Vector2(inset_left + 85 * factor, size.y - 342 * factor)
 		_: return Vector2(right - 64 * factor, 59 * factor)
 
 func move_center() -> Vector2:
@@ -172,7 +174,7 @@ func _input(event: InputEvent) -> void:
 			fingers[index] = action
 			if action.begins_with("FIRE"):
 				presses["FIRE"] = true
-			elif action in ["JUMP", "DOOR", "SWAP", "SIDE", "RELOAD", "MENU"]:
+			elif action in ["JUMP", "DOOR", "SWAP", "SIDE", "RELOAD", "DANCE", "MENU"]:
 				presses[action] = true
 			elif action == "AIM":
 				aim_on = not aim_on

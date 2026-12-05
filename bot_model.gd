@@ -6,6 +6,8 @@ const CHARACTER_MODELS := preload("res://character_models.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const PAINT_SPLAT := preload("res://paint_splat.gd")
 const LEG_RIG := preload("res://leg_crouch_rig.gd")
+const RETARGET := preload("res://anim_retarget.gd")
+const LOUNGE_DANCES := ["dance1", "dance2", "dance3", "dance4", "dance5", "dance6", "pose1", "pose2"]
 const ALLY_COLOR := Color(0.12, 0.56, 1.0, 0.5)
 const ALLY_GLOW := Color(0.04, 0.36, 1.0, 0.22)
 var badge_phase := 0.0
@@ -19,6 +21,10 @@ var ground_speed := 0.0
 var climbing := false
 var action_priority := 0
 var eliminated := false
+var emote := ""
+var lounging := false
+var lounge_left := 4.0
+var emote_key := ""
 
 var skin_id := 0
 var model: Node3D
@@ -45,6 +51,7 @@ func setup(skin: int, allied: bool, replacement: DEV_BOT = null) -> void:
 		imported.scale *= CHARACTER_MODELS.STAND_HEIGHT / replacement.height
 		imported_animation = imported.find_children("*", "AnimationPlayer", true, false)[0]
 		imported_skeleton = imported.find_children("*", "Skeleton3D", true, false)[0]
+		emote_key = "roster%d_%d" % [skin, replacement.get_instance_id()]
 		imported_animation.animation_finished.connect(func(_clip: StringName): action_priority = 0)
 		update_imported_motion()
 		imported_animation.advance(0.0)
@@ -90,6 +97,8 @@ func _process(delta: float) -> void:
 	badge_phase = fposmod(badge_phase + delta * 2.5, TAU)
 	crouch_blend = move_toward(crouch_blend, 1.0 if crouching else 0.0, delta * 6.5)
 	if imported_animation != null:
+		if lounging:
+			tick_lounge(delta)
 		update_imported_motion()
 		refresh()
 		return
@@ -123,6 +132,14 @@ func _process(delta: float) -> void:
 func update_imported_motion() -> void:
 	if eliminated or action_priority > 0:
 		return
+	if ground_speed <= 0.35 and not climbing and not crouching:
+		var rest := emote if not emote.is_empty() else ("idle" if lounging else "")
+		if not rest.is_empty():
+			var relaxed := StringName("emote/" + rest)
+			if imported_animation.current_animation != relaxed:
+				imported_animation.play(relaxed, 0.3)
+			imported_animation.speed_scale = 1.0
+			return
 	var action := "Idle"
 	if climbing:
 		action = "Climb"
@@ -145,6 +162,40 @@ func update_imported_motion() -> void:
 	if imported_animation.current_animation != clip:
 		imported_animation.play(clip, 0.13)
 	imported_animation.speed_scale = rate
+
+# Plays a dance emote while standing still; an empty name returns to normal.
+func set_emote(clip: String) -> void:
+	if imported_animation == null:
+		return
+	if not clip.is_empty():
+		RETARGET.add_emotes(model.get_child(0), imported_animation, emote_key, [clip])
+	emote = clip
+	update_imported_motion()
+
+# Menu character: stands at ease and now and then breaks into a dance.
+func set_lounging(enabled: bool) -> void:
+	if imported_animation == null or lounging == enabled:
+		return
+	if enabled:
+		RETARGET.add_emotes(model.get_child(0), imported_animation, emote_key, ["idle"])
+		lounge_left = randf_range(3.0, 6.0)
+	lounging = enabled
+	emote = ""
+	update_imported_motion()
+
+func tick_lounge(delta: float) -> void:
+	if ground_speed > 0.35:
+		emote = ""
+		return
+	lounge_left -= delta
+	if lounge_left > 0.0:
+		return
+	if emote.is_empty():
+		set_emote(LOUNGE_DANCES.pick_random())
+		lounge_left = maxf(4.0, imported_animation.get_animation("emote/" + emote).length * 3.0)
+	else:
+		emote = ""
+		lounge_left = randf_range(6.0, 11.0)
 
 func set_climbing(enabled: bool) -> void:
 	climbing = enabled

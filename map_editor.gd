@@ -27,6 +27,7 @@ var categories := {
 	"Walls & partitions": ["build_wall", "build_wall_brick", "build_wall_plaster", "build_wall_wood", "build_wall_tile", "build_collapsed", "glass_partition", "brick_wall_low", "concrete_wall_tall", "wood_fence", "break_fence", "chain_link_fence", "retaining_wall"],
 	"Doors, windows & storefronts": ["build_doorway", "build_window", "build_window_glass", "build_window_damaged", "build_window_reinforced", "glass_storefront", "glass_booth"],
 	"Floors, roofs & stairs": ["draw_floor", "draw_roof", "build_floor", "build_roof", "build_straight_stairs", "build_l_stairs", "build_ramp", "pallet_stairs", "fire_escape"],
+	"Warehouse kit": STREET_PROPS.EDITOR_PARTS.UPGRADES.WAREHOUSE_LABELS.keys(),
 	"Furniture & interiors": STREET_PROPS.EDITOR_PARTS.FURNITURE.keys() + ["glass_cabinet", "vending_climb"],
 	"Terrain & landscaping": ["draw_pond", "draw_fill", "shore_grass", "shore_reeds", "shore_flowers", "grass_tile", "dirt_tile", "rubble_tile", "tree_sapling", "tree_birch", "tree_maple", "tree_pine", "tree_oak", "hedge", "planter", "break_pot", "planter_tier"],
 	"Vehicles & transportation": ["sedan", "break_car", "pickup", "suv", "break_van", "van_camper", "box_truck", "car_wreck", "flatbed", "box_truck_climb", "fire_truck", "tow_truck", "dump_truck", "police_car", "armored_truck", "cargo_trailer"],

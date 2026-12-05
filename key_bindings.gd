@@ -15,6 +15,7 @@ const LABELS := {
 	"swap": "Pick up weapon",
 	"sidearm": "Switch to pistol / primary",
 	"menu": "Return to menu",
+	"emote": "Dance emote",
 	"fire": "Fire",
 	"aim": "Aim",
 }
@@ -34,6 +35,7 @@ const DEFAULTS := {
 	"swap": KEY_F,
 	"sidearm": KEY_Q,
 	"menu": KEY_M,
+	"emote": KEY_B,
 	"fire": KEY_NONE,
 	"aim": KEY_NONE,
 }
@@ -54,6 +56,12 @@ static func load_saved(settings: ConfigFile) -> Dictionary:
 	var keys := {}
 	for action in DEFAULTS:
 		var code = saved.get(action, DEFAULTS[action])
+		if action == "emote" and not saved.has(action):
+			# Saves from before dancing existed may already use its default key.
+			for spare in [KEY_B, KEY_G, KEY_V, KEY_T, KEY_H, KEY_J]:
+				if not spare in saved.values():
+					code = spare
+					break
 		if typeof(code) != TYPE_INT or not (allowed(code) or (code == KEY_NONE and optional(action))):
 			return DEFAULTS.duplicate()
 		if code != KEY_NONE and code in keys.values():

@@ -34,6 +34,8 @@ const ARENA_EDGE := ARENA_SIZE / 2.0
 const ROSTER := preload("res://character_roster.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const BOT_AI := preload("res://bot_ai.gd")
+const CROWD := preload("res://crowd.gd")
+const PLAYER_EMOTE := preload("res://player_emote.gd")
 const BOT_MODEL := preload("res://bot_model.gd")
 const ARENA_SCENERY := preload("res://arena_scenery.gd")
 const STREET_PROPS := preload("res://street_props.gd")
@@ -130,6 +132,9 @@ var standing_capsule: CapsuleShape3D
 var crouching_capsule: CapsuleShape3D
 var crouched := false
 var camera: Camera3D
+var crowd: CROWD
+var emotes: PLAYER_EMOTE
+var player_skin := 0
 var marker_view: MARKER_VIEW
 var hud: Label
 var compass_label: Label
@@ -258,10 +263,10 @@ func _ready() -> void:
 		return
 	for action in gameplay_keys:
 		control_labels[action] = KEY_BINDINGS.key_name(gameplay_keys[action]) if gameplay_keys[action] != KEY_NONE else ""
-	keyboard_hud = "%s/%s/%s/%s move   %s crouch   %s jump   %s door   %s fire   %s aim   %s menu" % [
+	keyboard_hud = "%s/%s/%s/%s move   %s crouch   %s jump   %s door   %s fire   %s aim   %s dance   %s menu" % [
 		control_labels.forward, control_labels.left, control_labels.back, control_labels.right,
 		control_labels.crouch, control_labels.jump, control_labels.door,
-		pointer_label("fire"), pointer_label("aim"), control_labels.menu]
+		pointer_label("fire"), pointer_label("aim"), control_labels.emote, control_labels.menu]
 	time_of_day = CONDITIONS.setting(custom_layout, "time_of_day") if time_override < 0 else time_override
 	weather = CONDITIONS.setting(custom_layout, "weather") if weather_override < 0 else weather_override
 	var world := WorldEnvironment.new()
@@ -379,6 +384,8 @@ func _ready() -> void:
 	add_child(supplies)
 	objectives = OBJECTIVES.new(self)
 	bot_ai = BOT_AI.new(self, difficulty)
+	crowd = CROWD.new(self)
+	emotes = PLAYER_EMOTE.new(self)
 	if online_client == null or map_id > URBAN_MAP:
 		bot_ai.bake_map()
 		var navigation_map := bot_ai.nav_region.get_navigation_map()
@@ -596,6 +603,8 @@ func start_match() -> void:
 	lean_offset = 0.0
 	camera.position.x = 0.0
 	camera.rotation.z = 0.0
+	if emotes != null:
+		emotes.stop()
 	was_crouch_held = false
 	if is_instance_valid(bot_ai):
 		bot_ai.request_nav_refresh()
@@ -654,6 +663,7 @@ func start_match() -> void:
 		bots.append(bot)
 		bot_ai.register(bot, team, index, bot_personality(skins[index % skins.size()]))
 	player.position = spawn
+	crowd.reset()
 	set_crouched(false)
 	camera.position.y = STANDING_EYE
 	var toward_center := -Vector2(spawn.x, spawn.z)
@@ -757,6 +767,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				door.toggle_door()
 		if event.physical_keycode == gameplay_keys.swap:
 			swap_weapon()
+		if event.physical_keycode == gameplay_keys.emote:
+			emotes.press()
 		if event.physical_keycode == gameplay_keys.sidearm:
 			switch_sidearm()
 		if event.physical_keycode == gameplay_keys.reload and weapon_swap_allowed():
@@ -881,6 +893,8 @@ func _physics_process(delta: float) -> void:
 			touch.cancel_aim()
 		apply_aim_snap(delta, look.length(), touch.aiming())
 		jump_held = touch.held("JUMP")
+		if touch.consume("DANCE"):
+			emotes.press()
 		if touch.consume("FIRE"):
 			fire_requested = true
 		if touch.consume("SWAP"):
@@ -897,6 +911,17 @@ func _physics_process(delta: float) -> void:
 	if touch != null:
 		jump_pressed = touch.consume("JUMP") or jump_pressed
 	var crouch_held := touch.held("CROUCH") if touch != null else key_held("crouch")
+	if emotes.active():
+		var aim_held := touch.aiming() if touch != null else (Input.is_mouse_button_pressed(pointer_settings.aim) or key_held("aim"))
+		if not direction.is_zero_approx() or jump_pressed or crouch_held or fire_requested or aim_held or fire_held():
+			emotes.stop()
+			fire_requested = false # the press that ends a dance does not also shoot
+		else:
+			player.velocity = Vector3.ZERO
+			bot_ai.update(delta)
+			update_hud()
+			crosshair.hide()
+			return
 	var sprint_held_before := touch.held("SPRINT") if touch != null else key_held("sprint")
 	if crouch_held and not was_crouch_held and sprint_held_before and not crouched and player.is_on_floor() and not player.climbing and direction.z < -0.1 and stamina >= 15.0:
 		slide_left = 0.55
@@ -1369,6 +1394,7 @@ func launch_paintball(from: Vector3, to: Vector3, excluded: RID, team: int, mark
 	ball.color = paint if paint.a > 0.0 else (PLAYER_PAINT if team == 0 else BOT_PAINT)
 	ball.velocity = from.direction_to(to) * float(PROJECTILE_SPEEDS[marker])
 	bot_ai.heard(team, from, MARKERS.HEARING[marker])
+	crowd.heard(from, MARKERS.HEARING[marker])
 	if marker == MARKERS.PUMP:
 		var volley := LauncherBurst.new()
 		var direction := ball.velocity.normalized()
@@ -1483,6 +1509,8 @@ func apply_paint_hit(ball: Paintball, hit: Dictionary) -> void:
 			damage_source = ball.source
 			damage_left = 1.4
 			hurt_player()
+	elif target.has_meta("civilian"):
+		crowd.tag(target as CharacterBody3D, position_hit, normal, ball.color, ball.source)
 	elif target is CharacterBody3D:
 		if target == opponent:
 			if not online_coop or ball.team == 1:
@@ -1499,6 +1527,7 @@ func apply_paint_hit(ball: Paintball, hit: Dictionary) -> void:
 				damage_bot(target, ball.source, ball.team)
 	else:
 		add_splat(position_hit, normal, ball.color, 0.035)
+		crowd.heard(position_hit, CROWD.IMPACT_RADIUS)
 		if is_instance_valid(spatial_audio):
 			spatial_audio.material_impact(position_hit, camera.global_position, String(target.get_meta("impact_material", "concrete")), false)
 	if online_client == null and not timed_match and outcome.is_empty() and remaining_opponents() == 0:
@@ -1540,6 +1569,7 @@ func heal_from_pickup(body: CharacterBody3D, first_aid: bool) -> void:
 func hurt_player(from_fall := false) -> void:
 	if health <= 0 or cheats.get("god_mode", false) or player_respawn_left > 0.0:
 		return
+	emotes.stop()
 	flash_edges(GLOW_HIT)
 	if mobile_mode:
 		Input.vibrate_handheld(90 if from_fall else 40)
@@ -1845,6 +1875,8 @@ func show_loss_popup() -> void:
 	show_match_result("Failed-No PTO Approved")
 
 func show_match_result(label: String) -> void:
+	if emotes != null:
+		emotes.stop()
 	respawn_screen.hide()
 	outcome = label
 	result_message.text = label

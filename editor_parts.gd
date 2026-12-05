@@ -8,6 +8,7 @@ const STAIR_WIDTH := 1.8
 const STAIR_WALL := 0.12
 const STAIR_GUARD := 1.0 # wall height above the upper floor
 const DESTRUCT := preload("res://destructible_prop.gd")
+const UPGRADES := preload("res://upgrade_parts.gd")
 const WINDOW_BARRIER := 1 << 19
 const WALL_IDS := ["build_wall", "build_wall_brick", "build_wall_plaster", "build_wall_wood", "build_wall_tile", "build_doorway", "build_window", "build_window_glass", "build_window_damaged", "build_window_reinforced", "build_collapsed"]
 
@@ -26,10 +27,17 @@ const LABELS := {
 	"tree_pine": "Tall pine", "tree_oak": "Large oak",
 	"build_wall": "Wall (4 m)", "build_wall_brick": "Worn brick wall", "build_wall_plaster": "Weathered plaster wall", "build_wall_wood": "Wood panel wall", "build_wall_tile": "Ceramic wall", "build_doorway": "Open doorway",
 	"build_window": "Open window wall", "build_window_glass": "Window wall • breakable glass", "build_window_damaged": "Window wall • damaged glass", "build_window_reinforced": "Window wall • reinforced glass",
-	"break_car": "Car • breakable windows and tires", "break_van": "Van • breakable windows and tires",
+	"break_car": "Car • breakable windows and tires", "break_van": "Pickup • breakable windows and tires",
 	"glass_bus_stop": "Glass bus stop", "glass_storefront": "Glass storefront", "glass_partition": "Glass office partition", "glass_booth": "Glass security booth", "glass_advertising": "Glass advertising display", "glass_cabinet": "Glass display cabinet", "break_crate": "Breakable wooden crate", "break_pallet": "Breakable pallet stack", "break_plywood": "Breakable plywood barrier", "break_cardboard": "Breakable cardboard boxes", "break_fence": "Breakable wooden fence", "break_plastic": "Breakable plastic barricade", "break_pot": "Breakable ceramic planter", "build_collapsed": "Partially collapsed brick wall",
 	"build_straight_stairs": "Straight stairs (one story)", "build_l_stairs": "L-shaped stairs (one story)",
 	"build_ramp": "Ramp (one story)",
+	"wh_wall": "Warehouse wall (10 m)", "wh_wall_green": "Warehouse wall, green stripe (10 m)",
+	"wh_wall_short": "Warehouse wall (2.5 m)", "wh_doorway": "Warehouse doorway", "wh_window": "Warehouse window • breakable glass",
+	"wh_bay_frame": "Loading bay opening", "wh_bay_door": "Closed roll-up bay door", "wh_door": "Warehouse door panel",
+	"wh_column": "Warehouse column", "wh_girder": "Overhead girder", "wh_floor": "Warehouse floor slab",
+	"wh_shelf": "Warehouse shelving", "wh_light": "Hanging warehouse light",
+	"wh_box1": "Cardboard box A", "wh_box2": "Cardboard box B", "wh_box3": "Cardboard box C", "wh_box4": "Cardboard box D",
+	"wh_box5": "Cardboard box E", "wh_box6": "Cardboard box F", "wh_box7": "Cardboard box G",
 	"build_floor": "Floor panel (4 × 4 m)", "build_roof": "Flat roof panel (4 × 4 m)",
 }
 
@@ -63,7 +71,7 @@ static func build(id: String, width := 4.0) -> Node3D:
 		"build_doorway", "build_window", "build_window_glass", "build_window_damaged", "build_window_reinforced":
 			build_open_wall(root, id, width)
 		"break_car", "break_van":
-			build_breakable_vehicle(root, id == "break_van")
+			UPGRADES.vehicle(root, id == "break_van")
 		"glass_bus_stop", "glass_storefront", "glass_partition", "glass_booth", "glass_advertising", "glass_cabinet", "break_crate", "break_pallet", "break_plywood", "break_cardboard", "break_fence", "break_plastic", "break_pot":
 			build_destructible(root, id)
 		"build_collapsed":
@@ -87,33 +95,25 @@ static func build(id: String, width := 4.0) -> Node3D:
 			block(root, Vector3(0, 0.12, 0), Vector3(4, 0.24, 4), Color("#515c65"), true, true)
 		"tree_oak":
 			build_oak(root)
+		_ when id.begins_with("wh_"):
+			UPGRADES.warehouse(root, id)
 		_:
-			var size := {"tree_sapling": 2.5, "tree_birch": 4.5, "tree_maple": 6.0, "tree_pine": 8.0, "tree_oak": 10.0}
+			var size := {"tree_sapling": 2.5, "tree_birch": 4.5, "tree_maple": 6.0, "tree_pine": 8.0}
 			var h := float(size[id])
-			var trunk := Color("#a6a195") if id == "tree_birch" else Color("#674e38")
-			var leaf := Color("#63804a") if id != "tree_maple" else Color("#a36137")
-			if id == "tree_pine":
-				leaf = Color("#3f6a54")
+			var trunk := Color("#674e38")
 			var trunk_size := maxf(0.13, h * 0.072)
+			if id != "tree_pine":
+				UPGRADES.add_box(root, Vector3(0, h * 0.24, 0), Vector3(trunk_size, h * 0.48, trunk_size))
+				UPGRADES.tree(root, id)
+				return root
 			block(root, Vector3(0, h * 0.24, 0), Vector3(trunk_size, h * 0.48, trunk_size), trunk, true)
 			for index in range(3):
-				var canopy: PrimitiveMesh
-				if id == "tree_pine":
-					var cone := CylinderMesh.new()
-					cone.top_radius = 0.0
-					cone.bottom_radius = h * (0.22 - index * 0.041)
-					cone.height = h * 0.36
-					cone.radial_segments = 7
-					canopy = cone
-				else:
-					var crown := SphereMesh.new()
-					crown.radius = h * (0.16 if id == "tree_birch" else 0.21)
-					crown.height = h * 0.43
-					crown.radial_segments = 7
-					crown.rings = 4
-					canopy = crown
-				var spread := 0.0 if id == "tree_pine" else (index - 1) * h * 0.12
-				display(root, canopy, Vector3(spread, h * (0.56 + index * 0.10), 0), leaf.lightened(index * 0.09))
+				var cone := CylinderMesh.new()
+				cone.top_radius = 0.0
+				cone.bottom_radius = h * (0.22 - index * 0.041)
+				cone.height = h * 0.36
+				cone.radial_segments = 7
+				display(root, cone, Vector3(0, h * (0.56 + index * 0.10), 0), Color("#3f6a54").lightened(index * 0.09))
 	return root
 
 static func block(root: StaticBody3D, point: Vector3, size: Vector3, color: Color, solid: bool, architectural := false) -> void:
@@ -267,58 +267,28 @@ static func enclose_l(root: StaticBody3D) -> void:
 	stair_wall(root, Vector2(-side, STAIR_WALL / 2.0), Vector2(side, STAIR_WALL / 2.0), STORY_HEIGHT, top)
 
 static func build_oak(root: StaticBody3D) -> void:
-	var bark := Color("#695140")
-	var leaf := Color("#456635")
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.30
-	trunk.bottom_radius = 0.46
-	trunk.height = 6.6
-	trunk.radial_segments = 10
-	display(root, trunk, Vector3(0, 3.3, 0), bark)
-	var flare := CylinderMesh.new()
-	flare.top_radius = 0.46
-	flare.bottom_radius = 0.66
-	flare.height = 0.7
-	flare.radial_segments = 10
-	display(root, flare, Vector3(0, 0.35, 0), bark.darkened(0.08))
 	var trunk_shape := CylinderShape3D.new()
-	trunk_shape.radius = 0.42
-	trunk_shape.height = 6.6
+	trunk_shape.radius = 0.32
+	trunk_shape.height = 4.4
 	var trunk_collider := CollisionShape3D.new()
 	trunk_collider.shape = trunk_shape
-	trunk_collider.position = Vector3(0, 3.3, 0)
+	trunk_collider.position = Vector3(0, 2.2, 0)
 	root.add_child(trunk_collider)
-	for limb in [[Vector3(0, 6.0, 0), Vector3(-1.5, 7.3, -0.6)], [Vector3(0, 6.2, 0), Vector3(1.4, 7.4, 0.5)]]:
-		var branch := CylinderMesh.new()
-		var span: Vector3 = limb[1] - limb[0]
-		branch.top_radius = 0.09
-		branch.bottom_radius = 0.18
-		branch.height = span.length()
-		branch.radial_segments = 6
-		var piece := MeshInstance3D.new()
-		piece.mesh = branch
-		var surface := StandardMaterial3D.new()
-		surface.albedo_color = bark
-		surface.roughness = 0.92
-		piece.material_override = surface
-		piece.position = limb[0] + span * 0.5
-		piece.basis = Basis(Quaternion(Vector3.UP, span.normalized()))
-		root.add_child(piece)
+	UPGRADES.tree(root, "tree_oak")
 	var foliage := StaticBody3D.new()
 	foliage.collision_layer = LEAF_BARRIER
 	foliage.collision_mask = 0
 	root.add_child(foliage)
 	for crown in [
-		Vector3(0, 8, 0), Vector3(-2.0, 7.35, -0.8),
-		Vector3(1.9, 7.55, 0.7), Vector3(0.65, 7.7, -1.55),
-		Vector3(-0.4, 7.42, 1.55), Vector3(0, 8.45, -0.2),
+		Vector3(0, 8, 0), Vector3(-1.4, 6.8, -0.6),
+		Vector3(1.4, 7.0, 0.6), Vector3(0.4, 7.2, -1.1),
+		Vector3(-0.3, 6.9, 1.1), Vector3(0, 5.8, 0),
 	]:
 		var sphere := SphereMesh.new()
-		sphere.radius = 1.83
-		sphere.height = 3.1
+		sphere.radius = 1.45
+		sphere.height = 2.4
 		sphere.radial_segments = 12
 		sphere.rings = 7
-		display(foliage, sphere, crown, leaf.lightened(absf(crown.x) * 0.052))
 		var shape := sphere.create_trimesh_shape()
 		shape.backface_collision = true
 		var collider := CollisionShape3D.new()
@@ -410,17 +380,3 @@ static func build_destructible(root: StaticBody3D, id: String) -> void:
 	var value: Array = config[id]
 	var size: Vector3 = value[0]
 	DESTRUCT.create(root, Vector3(0, size.y / 2.0, 0), size, value[1], value[2], value[3])
-
-static func build_breakable_vehicle(root: StaticBody3D, van: bool) -> void:
-	var body_color := Color("#596979") if van else Color("#6f6e68")
-	var length := 4.6 if van else 4.0
-	var cabin_height := 1.0 if van else 0.65
-	block(root, Vector3(0,0.48,0),Vector3(1.8,0.55,length),body_color,true)
-	block(root, Vector3(0,0.84+cabin_height,0),Vector3(1.72,0.12,2.1),body_color,true)
-	for x in [-1.0,1.0]:
-		for z in [-1.0,1.0]:
-			block(root,Vector3(x*0.81,0.84+cabin_height*0.5,z),Vector3(0.1,cabin_height,0.12),body_color,true)
-			DESTRUCT.create(root,Vector3(x*0.92,0.32,z*1.35),Vector3(0.26,0.55,0.55),Color("#292b2d"),4,"rubber")
-		DESTRUCT.create(root,Vector3(x*0.84,0.84+cabin_height*0.5,0),Vector3(0.035,cabin_height,1.9),Color(0.48,0.76,0.88,0.30),1,"glass",true)
-	for z in [-1.0,1.0]:
-		DESTRUCT.create(root,Vector3(0,0.84+cabin_height*0.5,z),Vector3(1.6,cabin_height,0.035),Color(0.48,0.76,0.88,0.30),1,"glass",true)

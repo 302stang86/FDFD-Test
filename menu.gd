@@ -854,6 +854,9 @@ func place_showcase_model(skin: int, animate: bool) -> void:
 	, 0.0, 1.0, duration)
 
 func set_showcase_idle(figure: CHARACTER_PREVIEW, angle: float, foreground: bool) -> void:
+	figure.set_lounging(true)
+	if not foreground:
+		figure.set_emote("")
 	figure.rotation.y = angle
 	figure.update_motion(Vector3.BACK, 0.0, 0.0)
 	figure.walk_blend = 0.0
@@ -871,7 +874,7 @@ func rotate_showcase(event: InputEvent) -> void:
 		stage.accept_event()
 
 func show_help() -> void:
-	show_info("How to play", "Click the arena to capture the mouse and start the countdown.\n\nSee Settings → Controls for movement, jump, crouch, door, and menu keys. Walk toward a ladder to climb, use forward and back to move on it, and press jump to let go.\n\nThe default mouse controls are left-click to fire and right-click to aim. Change them under Controls → Mouse / Trackpad, or assign keyboard alternatives in Controls. Your weapon reloads automatically when empty. Eliminate every opponent to win. In team matches, teammates have blue downward triangles. Timed matches score hits and allow respawns after elimination.\n\nFor mobile, turn on Mobile controls in Settings and rotate to landscape. Move with the left stick and drag the right side to look. Use either FIRE button. Tap a semi-auto for one shot or hold for three. One press on the compact auto fires the current magazine. DOOR appears when you can open or close a nearby door.\n\nEsc releases the mouse.")
+	show_info("How to play", "Click the arena to capture the mouse and start the countdown.\n\nSee Settings → Controls for movement, jump, crouch, door, dance, and menu keys. Press the dance key (B) or DANCE to show off your moves, again for the next one, and move to stop. Walk toward a ladder to climb, use forward and back to move on it, and press jump to let go.\n\nThe default mouse controls are left-click to fire and right-click to aim. Change them under Controls → Mouse / Trackpad, or assign keyboard alternatives in Controls. Your weapon reloads automatically when empty. Eliminate every opponent to win. In team matches, teammates have blue downward triangles. Timed matches score hits and allow respawns after elimination.\n\nFor mobile, turn on Mobile controls in Settings and rotate to landscape. Move with the left stick and drag the right side to look. Use either FIRE button. Tap a semi-auto for one shot or hold for three. One press on the compact auto fires the current magazine. DOOR appears when you can open or close a nearby door.\n\nEsc releases the mouse.")
 
 func show_info(title: String, body: String) -> void:
 	var dialog := AcceptDialog.new()
@@ -1142,6 +1145,7 @@ func play_match(replacement: DEV_BOT = null) -> void:
 	apply_aim_settings()
 	arena.marker_id = MARKER_CATALOG.PISTOL
 	arena.outfit_color = Color(ROSTER.profile(outfits.selected)[1])
+	arena.player_skin = outfits.selected
 	arena.map_id = maps.selected
 	arena.time_override = daylight_picker.selected - 1
 	arena.weather_override = weather_picker.selected - 1
@@ -1177,6 +1181,7 @@ func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, a
 	arena.difficulty = difficulty
 	arena.rule_mode = rule if rule in [0, 2, 3] else 0
 	arena.opponent_skin = opponent_skin
+	arena.player_skin = outfits.selected
 	arena.marker_id = MARKER_CATALOG.PISTOL
 	arena.map_id = clampi(arena_id, 0, 2) if map_layout.is_empty() else 3
 	arena.custom_layout = map_layout
@@ -1590,6 +1595,7 @@ func test_layout(layout: Dictionary) -> void:
 	apply_aim_settings()
 	arena.marker_id = MARKER_CATALOG.PISTOL
 	arena.outfit_color = Color(ROSTER.profile(outfits.selected)[1])
+	arena.player_skin = outfits.selected
 	arena.map_id = 3
 	arena.team_match = mode_picker.selected > 0
 	arena.six_vs_six = mode_picker.selected == 2
