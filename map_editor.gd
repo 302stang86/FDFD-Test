@@ -561,7 +561,6 @@ func build_ui() -> void:
 	category_pick.item_selected.connect(fill_palette)
 	left_box.add_child(category_pick)
 	palette_list = ItemList.new()
-	palette_list.fixed_icon_size = Vector2i(44, 34)
 	palette_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	palette_list.item_selected.connect(func(index: int):
 		place_id = palette_list.get_item_metadata(index)
@@ -817,7 +816,7 @@ func fill_palette(index: int) -> void:
 		var title: String = OUTLINE_LABELS[id] if OUTLINE_LABELS.has(id) else STREET_PROPS.label_of(id)[0]
 		if not query.is_empty() and not (query in title.to_lower() or query in String(id)):
 			continue
-		palette_list.add_item(title, asset_icon(String(id)))
+		palette_list.add_item(title)
 		palette_list.set_item_metadata(palette_list.item_count - 1, id)
 
 # --- tools -----------------------------------------------------------------------------------
@@ -2338,24 +2337,6 @@ func change_glass(index: int) -> void:
 func feet_text(meters: float) -> String:
 	var inches := roundi(absf(meters) / 0.0254)
 	return "%s%d ft %d in" % ["-" if meters < 0 else "", floori(inches / 12.0), inches % 12]
-
-func asset_icon(id: String) -> Texture2D:
-	var image := Image.create(48,36,false,Image.FORMAT_RGBA8)
-	image.fill(Color("#243444"))
-	var color := Color("#8db0c5")
-	if id.begins_with("glass") or "window" in id:
-		color = Color("#80c8de")
-	elif id.begins_with("tree") or "grass" in id:
-		color = Color("#6ea36b")
-	elif id.begins_with("break") or "crate" in id:
-		color = Color("#bb936c")
-	image.fill_rect(Rect2i(7,8,34,20),color.darkened(0.35))
-	image.fill_rect(Rect2i(9,6,30,18),color)
-	if "window" in id or id.begins_with("glass"):
-		image.fill_rect(Rect2i(17,9,14,12),Color("#3e6379"))
-	elif id.begins_with("tree"):
-		image.fill_rect(Rect2i(21,22,6,10),Color("#806849"))
-	return ImageTexture.create_from_image(image)
 
 func remember_asset(id: String) -> void:
 	recent_ids.erase(id)
