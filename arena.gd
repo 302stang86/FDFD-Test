@@ -907,7 +907,7 @@ func _physics_process(delta: float) -> void:
 	if slide_left > 0.0:
 		set_crouched(true)
 	var sprint_held := touch.held("SPRINT") if touch != null else key_held("sprint")
-	var sprinting := sprint_held and direction.z < -0.1 and not crouched and not player.climbing and player.is_on_floor() and not sprint_locked and not fire_held() and reload <= 0.0
+	var sprinting: bool = sprint_held and direction.z < -0.1 and not crouched and not player.climbing and player.is_on_floor() and not sprint_locked and not fire_held() and reload <= 0.0
 	stamina = move_toward(stamina, 0.0 if sprinting else 100.0, delta * (20.0 if sprinting else 14.0))
 	if stamina <= 0.0:
 		sprint_locked = true

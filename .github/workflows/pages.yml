@@ -42,7 +42,11 @@ jobs:
           site="$RUNNER_TEMP/site"
           export_dir="$site/$build"
           mkdir -p "$export_dir"
-          "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --editor --import
+          "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --editor --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          if grep -Eq "SCRIPT ERROR: Parse Error|Failed to load script" "$RUNNER_TEMP/import.log"; then exit 1; fi
+          timeout 90 "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_match.gd" 2>&1 | tee "$RUNNER_TEMP/match.log"
+          grep -Fq "MATCH_START_OK" "$RUNNER_TEMP/match.log"
+          if grep -Eq "SCRIPT ERROR|Failed to load script" "$RUNNER_TEMP/match.log"; then exit 1; fi
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_roster.gd"
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_test_terrain.gd"
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --export-release Web "$export_dir/index.html"
