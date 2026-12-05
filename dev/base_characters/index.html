@@ -1,15 +1,23 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FDFD Test • Base Character Lab</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#10162c;color:#eef3ff;font:16px system-ui}main{display:grid;grid-template-columns:minmax(230px,300px) 1fr;min-height:100dvh}aside{padding:20px;background:#202b47}h1{font-size:22px;margin:0 0 12px}p{line-height:1.45;color:#c7d1e8}label{display:block;margin:16px 0 5px}select,button,input{font:inherit;width:100%;min-height:44px}select,button{background:#344366;color:white;border:1px solid #7585a5;border-radius:8px;padding:8px}button{cursor:pointer;margin-top:12px}a{color:#8fe6ff}#view{min-height:420px;height:100dvh;position:relative}canvas{display:block;width:100%;height:100%;touch-action:none}#status{font-size:14px;white-space:pre-line}small{display:block;color:#becbe4}@media(max-width:650px){main{display:flex;flex-direction:column}#view{height:65dvh;order:-1;min-height:300px}}
+*{box-sizing:border-box}body{margin:0;background:#10162c;color:#eef3ff;font:16px system-ui}main{display:grid;grid-template-columns:minmax(230px,300px) 1fr;min-height:100dvh}aside{padding:20px;max-height:100dvh;overflow:auto;background:#202b47}h1{font-size:22px;margin:0 0 12px}p{line-height:1.45;color:#c7d1e8}label{display:block;margin:16px 0 5px}select,button,input{font:inherit;width:100%;min-height:44px}select,button{background:#344366;color:white;border:1px solid #7585a5;border-radius:8px;padding:8px}button{cursor:pointer;margin-top:12px}a{color:#8fe6ff}#view{min-height:420px;height:100dvh;position:relative}canvas{display:block;width:100%;height:100%;touch-action:none}#status{font-size:14px;white-space:pre-line}small{display:block;color:#becbe4}@media(max-width:650px){aside{max-height:none;overflow:visible}main{display:flex;flex-direction:column}#view{height:65dvh;order:-1;min-height:300px}}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script></head>
-<body><main><aside><h1>Base character lab</h1><small>FDFD TEST ONLY · Quaternius CC0</small><p>Inspect the imported rig before adapting clothing and gameplay animations. This preview cannot alter the roster or export a gameplay character.</p>
+<body><main><aside><h1>Base character lab</h1><small>FDFD TEST ONLY · Quaternius CC0</small><p>Fit layered clothing and equipment to either imported body, then test the original Field Day motion clips. This lab does not alter the roster.</p>
 <label for="base">Base model</label><select id="base"><option value="male">Male</option><option value="female">Female</option></select>
 <label for="height">Preview height</label><select id="height"><option value="1.60">5 ft 3 in</option><option value="1.75" selected>5 ft 9 in</option><option value="1.88">6 ft 2 in</option></select>
-<label for="pose">Rig check</label><select id="pose"><option value="rest">Bind pose</option><option value="arms">Arm bend</option><option value="stance">Leg bend</option></select>
+<label for="build">Body build</label><select id="build"><option value="0.88">Slim</option><option value="1" selected>Standard</option><option value="1.12">Athletic</option><option value="1.22">Broad</option></select><label for="top">Top</label><select id="top"><option value="tee">T-shirt</option><option value="long">Long sleeve</option><option value="tank">Sleeveless</option><option value="jacket">Work jacket</option><option value="jersey">Paintball jersey</option></select><label for="topColor">Top color</label><input id="topColor" type="color" value="#345c83">
+<label for="bottom">Bottom</label><select id="bottom"><option value="cargo">Cargo pants</option><option value="jeans">Jeans</option><option value="shorts">Cargo shorts</option><option value="tactical">Tactical trousers</option></select><label for="bottomColor">Bottom color</label><input id="bottomColor" type="color" value="#414a3e">
+<label for="boots">Footwear</label><select id="boots"><option value="boots">Combat boots</option><option value="shoes">Sneakers</option><option value="none">None</option></select>
+<label for="armor">Armor</label><select id="armor"><option value="none">None</option><option value="vest">Kevlar vest</option><option value="carrier">Plate carrier</option><option value="pads">Knee and elbow pads</option></select>
+<label for="headgear">Headgear</label><select id="headgear"><option value="none">None</option><option value="helmet">Helmet</option><option value="cap">Cap</option><option value="mask">Paintball mask</option></select>
+<label for="gear">Equipment</label><select id="gear"><option value="none">None</option><option value="radio">Shoulder radio</option><option value="pouch">Utility pouch</option><option value="pack">Backpack</option><option value="pods">Paint pod belt</option></select>
+<label for="gearColor">Gear color</label><input id="gearColor" type="color" value="#252c36">
+<label for="animation">Field Day animation</label><select id="animation"><option value="">Manual pose</option></select><button id="play" disabled>Pause animation</button>
+<label for="pose">Manual rig check</label><select id="pose"><option value="rest">Bind pose</option><option value="arms">Arm bend</option><option value="stance">Leg bend</option></select>
 <label><input id="rig" type="checkbox" style="width:20px;min-height:20px;vertical-align:middle"> Show skeleton</label>
 <button id="reset">Reset camera</button><p id="status" role="status" aria-live="polite">Loading model…</p><small>Drag to orbit; scroll or pinch to zoom. Close this tab to return to the existing editor.</small></aside><section id="view" aria-label="Interactive character model"></section></main>
 <script>
@@ -24,27 +32,90 @@ controls.enableDamping=true;controls.minDistance=1;controls.maxDistance=8;
 function resetCamera(){camera.position.set(2.4,1.65,3.8);controls.target.set(0,0.9,0);controls.update();} resetCamera();
 scene.add(new THREE.HemisphereLight(0xffffff,0x657287,1.6));const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(3,5,4);scene.add(light);
 scene.add(new THREE.GridHelper(8,16,0x7183a1,0x3b4964));
-let model,helper,rest=new Map(),byName=new Map(),serial=0,baseHeight=1;
+let model,helper,bodyMesh,rest=new Map(),byName=new Map(),serial=0,baseHeight=1;
+let wearables=[],parentRest=new Map(),clipData={},activeClip=null,playing=true,elapsed=0,lastTime=performance.now();
+const clothingIds=['top','topColor','bottom','bottomColor','boots','armor','headgear','gear','gearColor'];
+const clipSelect=$('animation');
+fetch('clips.json').then(r=>{if(!r.ok)throw Error('clips unavailable');return r.json();}).then(data=>{
+ clipData=data;for(const n of Object.keys(data))clipSelect.add(new Option(n.replace(/([a-z])([A-Z])/g,'$1 $2'),n));
+}).catch(()=>{clipSelect.add(new Option('Animation library unavailable',''));});
+function decodeTrack(encoded){const v=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)), d=new DataView(v.buffer), samples=[];
+ for(let i=0;i<v.length;i+=10)samples.push({t:d.getInt16(i,true)/1000,q:new THREE.Quaternion(...[2,4,6,8].map(j=>d.getInt16(i+j,true)/32767)).normalize()});return samples;}
+function selectClip(){
+ const raw=clipData[clipSelect.value];elapsed=0;playing=true;activeClip=raw?Object.fromEntries(Object.entries(raw).map(([n,v])=>[n,decodeTrack(v)])):null;
+ $('play').disabled=!activeClip;$('play').textContent='Pause animation';$('pose').disabled=!!activeClip;
+ if(activeClip)applyClip(0);else pose();
+}
+function applyClip(t){if(!activeClip||!model)return;
+ const duration=Math.max(...Object.values(activeClip).map(a=>a[a.length-1].t));t=duration?t%duration:0;
+ for(const [bone,q] of rest)bone.quaternion.copy(q);
+ for(const [name,frames] of Object.entries(activeClip)){
+ const bone=byName.get(name), parent=parentRest.get(name);if(!bone||!parent)continue;
+ let i=0;while(i+1<frames.length&&frames[i+1].t<t)i++;const a=frames[i],b=frames[Math.min(i+1,frames.length-1)],mix=b.t>a.t?Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))):0;
+ const delta=a.q.clone().slerp(b.q,mix);bone.quaternion.copy(parent.clone().invert().multiply(delta).multiply(parent).multiply(rest.get(bone)));
+ }
+}
+clipSelect.onchange=selectClip;$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause animation':'Resume animation';};
+function clearWardrobe(){for(const o of wearables){o.removeFromParent();dispose(o);}wearables=[];}
+function shell(label,select,color,offset){
+ const g=bodyMesh.geometry, p=g.attributes.position,n=g.attributes.normal,si=g.attributes.skinIndex,sw=g.attributes.skinWeight;
+ const indices=[],orig=g.index?g.index.array:Array.from({length:p.count},(_,i)=>i), keep=[];
+ for(let i=0;i<p.count;i++){let weight=-1,bone=0;for(let j=0;j<4;j++){const w=sw.array[i*4+j];if(w>weight){weight=w;bone=si.array[i*4+j];}}
+ keep[i]=select(p.getX(i)/baseHeight,p.getY(i)/baseHeight,p.getZ(i)/baseHeight,bodyMesh.skeleton.bones[bone]?.name||'');}
+ for(let i=0;i<orig.length;i+=3)if(keep[orig[i]]&&keep[orig[i+1]]&&keep[orig[i+2]])indices.push(orig[i],orig[i+1],orig[i+2]);
+ if(!indices.length)return;
+ const geo=new THREE.BufferGeometry(), positions=new Float32Array(p.count*3);
+ for(let i=0;i<p.count;i++){positions[i*3]=p.getX(i)+n.getX(i)*offset;positions[i*3+1]=p.getY(i)+n.getY(i)*offset;positions[i*3+2]=p.getZ(i)+n.getZ(i)*offset;}
+ geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.setAttribute('normal',n.clone());geo.setAttribute('skinIndex',si.clone());geo.setAttribute('skinWeight',sw.clone());geo.setIndex(indices);
+ const mat=new THREE.MeshStandardMaterial({color,roughness:.85,side:THREE.DoubleSide,skinning:true});
+ const mesh=new THREE.SkinnedMesh(geo,mat);mesh.name=label;mesh.frustumCulled=false;mesh.bind(bodyMesh.skeleton,bodyMesh.bindMatrix.clone());mesh.position.copy(bodyMesh.position);mesh.quaternion.copy(bodyMesh.quaternion);mesh.scale.copy(bodyMesh.scale);bodyMesh.parent.add(mesh);wearables.push(mesh);
+}
+function rigid(name,boneName,geo,color,x,y,z){
+ const bone=byName.get(boneName);if(!bone){geo.dispose();return;}
+ const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:.65}));mesh.name=name;
+ // Position in the bind-pose character's normalized coordinates, then preserve world transform when attaching.
+ bodyMesh.parent.add(mesh);mesh.position.set(x*baseHeight,y*baseHeight,z*baseHeight);mesh.updateMatrixWorld(true);bone.attach(mesh);wearables.push(mesh);
+}
+const isArm=n=>/^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/.test(n);
+function wardrobe(){
+ if(!bodyMesh)return;clearWardrobe();model.scale.setScalar(1);for(const [b,q] of rest)b.quaternion.copy(q);model.updateMatrixWorld(true);
+ const top=$('top').value,bottom=$('bottom').value,armor=$('armor').value,gear=$('gear').value,head=$('headgear').value,c=$('gearColor').value;
+ shell('Top',(x,y,z,n)=>y>.52&&y<.84&&(!isArm(n)||top!=='tank'&&Math.abs(x)<(['long','jacket','jersey'].includes(top)?.39:.22))&&!/^(neck|Head)/.test(n),$('topColor').value,top==='jacket'?.023:top==='jersey'?.018:.012);
+ shell('Bottom',(x,y,z,n)=>y>.055&&y<.545&&(bottom!=='shorts'||y>.27)&&!isArm(n),$('bottomColor').value,bottom==='cargo'?.021:bottom==='tactical'?.025:.013);
+ if($('boots').value!=='none')shell('Footwear',(x,y)=>y<($('boots').value==='boots'?.16:.075),'#252830',.014);
+ if(armor==='vest'||armor==='carrier')shell('Body armor',(x,y,z,n)=>y>.55&&y<.78&&Math.abs(x)<.155&&!isArm(n),c,.043);
+ if(armor==='pads')shell('Pads',(x,y,z,n)=>((/calf|thigh/.test(n)&&y>.25&&y<.32)||(/lowerarm|upperarm/.test(n)&&Math.abs(x)>.24&&Math.abs(x)<.32))&&z>0,c,.025);
+ if(head==='helmet'||head==='cap')shell('Headgear',(x,y,z)=>y>(head==='helmet'?.91:.94),c,.025);
+ if(head==='mask')shell('Paintball mask',(x,y,z)=>y>.86&&y<.95&&z>0,c,.025);
+ const box=(x,y,z)=>new THREE.BoxGeometry(x*baseHeight,y*baseHeight,z*baseHeight);
+ if(gear==='radio')rigid('Radio','spine_03',box(.055,.095,.045),c,.105,.74,.075);
+ if(gear==='pouch')rigid('Utility pouch','pelvis',box(.10,.13,.075),c,.12,.51,.06);
+ if(gear==='pack')rigid('Backpack','spine_03',box(.20,.27,.10),c,0,.69,-.12);
+ if(gear==='pods')for(let i=-1;i<=1;i++)rigid('Paint pod','pelvis',new THREE.CylinderGeometry(.025*baseHeight,.025*baseHeight,.15*baseHeight,12),c,i*.057,.51,-.11);
+ adjustHeight();if(activeClip)applyClip(elapsed);else pose();
+}
+for(const id of clothingIds)$(id).onchange=wardrobe;
+
 const loader=new THREE.GLTFLoader();
 function dispose(root){const textures=new Set();root.traverse(o=>{o.geometry?.dispose();if(o.material)for(const m of [].concat(o.material)){for(const v of Object.values(m))if(v?.isTexture)textures.add(v);m.dispose();}});textures.forEach(t=>t.dispose());}
 function resize(){const w=$('view').clientWidth,h=$('view').clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
 new ResizeObserver(resize).observe($('view'));resize();
-function adjustHeight(){if(model)model.scale.setScalar(Number($('height').value)/baseHeight);}
+function adjustHeight(){if(model){const h=Number($('height').value)/baseHeight,w=Number($('build').value);model.scale.set(h*w,h,h*w);}}
 function rotateWorld(name,axis,angle){const b=byName.get(name);if(!b)return;b.parent.updateWorldMatrix(true,false);const q=b.parent.getWorldQuaternion(new THREE.Quaternion()).invert();axis.applyQuaternion(q);b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));}
 function pose(){for(const [b,q] of rest)b.quaternion.copy(q);if(!model)return;
 if($('pose').value==='arms'){rotateWorld('lowerarm_l',new THREE.Vector3(0,0,1),.65);rotateWorld('lowerarm_r',new THREE.Vector3(0,0,1),-.65);}
 if($('pose').value==='stance'){rotateWorld('thigh_l',new THREE.Vector3(1,0,0),-.35);rotateWorld('calf_l',new THREE.Vector3(1,0,0),.60);rotateWorld('thigh_r',new THREE.Vector3(1,0,0),.25);}
 }
 function load(){const token=++serial;status.textContent='Loading model…';loader.load($('base').value+'.gltf',g=>{
-if(token!==serial){dispose(g.scene);return;}if(helper){scene.remove(helper);helper.geometry.dispose();helper.material.dispose();helper=null;}if(model){scene.remove(model);dispose(model);}
+if(token!==serial){dispose(g.scene);return;}if(helper){scene.remove(helper);helper.geometry.dispose();helper.material.dispose();helper=null;}if(model){clearWardrobe();scene.remove(model);dispose(model);}
 model=new THREE.Group();model.add(g.scene);scene.add(model);g.scene.updateMatrixWorld(true);
 const box=new THREE.Box3().setFromObject(g.scene),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
 baseHeight=size.y||1;g.scene.position.sub(new THREE.Vector3(center.x,box.min.y,center.z));
-rest=new Map();byName=new Map();let meshes=0,verts=0;g.scene.traverse(o=>{if(o.isBone){rest.set(o,o.quaternion.clone());byName.set(o.name,o);}if(o.isSkinnedMesh){meshes++;verts+=o.geometry.attributes.position.count;o.frustumCulled=false;}});
-adjustHeight();pose();helper=new THREE.SkeletonHelper(g.scene);helper.visible=$('rig').checked;scene.add(helper);
-status.textContent=rest.size+' bones · '+meshes+' skinned meshes\n'+verts.toLocaleString()+' vertices · '+g.animations.length+' supplied animation clips\nPreview only; wardrobe retargeting not yet enabled.';
-},undefined,()=>{if(token===serial)status.textContent='Unable to load selected model. Try again.';});}
-$('base').onchange=load;$('height').onchange=adjustHeight;$('pose').onchange=pose;$('rig').onchange=()=>{if(helper)helper.visible=$('rig').checked;};$('reset').onclick=resetCamera;
-renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera);});load();
+rest=new Map();byName=new Map();parentRest=new Map();bodyMesh=null;let meshes=0,verts=0;g.scene.traverse(o=>{if(o.isBone){rest.set(o,o.quaternion.clone());byName.set(o.name,o);parentRest.set(o.name,o.parent.getWorldQuaternion(new THREE.Quaternion()));}if(o.isSkinnedMesh){meshes++;verts+=o.geometry.attributes.position.count;if(!bodyMesh||o.geometry.attributes.position.count>bodyMesh.geometry.attributes.position.count)bodyMesh=o;o.frustumCulled=false;}});
+adjustHeight();wardrobe();helper=new THREE.SkeletonHelper(g.scene);helper.visible=$('rig').checked;scene.add(helper);
+status.textContent=rest.size+' bones · '+meshes+' skinned meshes\n'+verts.toLocaleString()+' vertices · '+g.animations.length+' supplied animation clips\nSkinned wardrobe and core-joint animation preview. Gameplay export remains disabled.';
+},undefined,()=>{if(token===serial)status.textContent='Unable to load selected model. Previous model remains visible. Try again.';});}
+$('base').onchange=load;$('height').onchange=adjustHeight;$('build').onchange=adjustHeight;$('pose').onchange=pose;$('rig').onchange=()=>{if(helper)helper.visible=$('rig').checked;};$('reset').onclick=resetCamera;
+renderer.setAnimationLoop(()=>{const now=performance.now(),dt=Math.min(.1,(now-lastTime)/1000);lastTime=now;if(activeClip&&playing){elapsed+=dt;applyClip(elapsed);}controls.update();renderer.render(scene,camera);});load();
 })();
 </script></body></html>
