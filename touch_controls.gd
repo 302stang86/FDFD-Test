@@ -12,7 +12,7 @@ const LOOK_RESPONSE := 24.0
 const LOOK_MAX_RATE := 3200.0
 const LOOK_EVENT_LIMIT := 90.0
 const LOOK_BACKLOG_LIMIT := 160.0
-const BUTTONS := ["FIRE_LEFT", "FIRE_RIGHT", "AIM", "CROUCH", "JUMP", "DOOR", "SWAP", "SIDE", "MENU"]
+const BUTTONS := ["FIRE_LEFT", "FIRE_RIGHT", "AIM", "CROUCH", "JUMP", "DOOR", "SWAP", "SIDE", "RELOAD", "SPRINT", "MENU"]
 
 var fingers := {}
 var move := Vector2.ZERO
@@ -73,7 +73,7 @@ func button_radius(action: String) -> float:
 		"JUMP": return 54.0
 		"FIRE_LEFT", "FIRE_RIGHT": return 46.0
 		"AIM": return 44.0
-		"CROUCH", "DOOR", "SWAP", "SIDE": return 40.0
+		"CROUCH", "DOOR", "SWAP", "SIDE", "RELOAD", "SPRINT": return 40.0
 		"MENU": return 30.0
 		_: return BUTTON_RADIUS
 
@@ -89,6 +89,8 @@ func button_center(action: String) -> Vector2:
 		"DOOR": return Vector2(right - 72 * factor, size.y - 300 * factor)
 		"SWAP": return Vector2(right - 188 * factor, size.y - 310 * factor)
 		"SIDE": return Vector2(right - 72 * factor, size.y - 404 * factor)
+		"RELOAD": return Vector2(inset_left + 190 * factor, size.y - 245 * factor)
+		"SPRINT": return Vector2(inset_left + 215 * factor, size.y - 97 * factor)
 		_: return Vector2(right - 64 * factor, 59 * factor)
 
 func move_center() -> Vector2:

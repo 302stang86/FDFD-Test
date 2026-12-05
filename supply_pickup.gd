@@ -3,7 +3,7 @@ extends Node3D
 enum Kind { ARMOR, AMMO, LASER, ENERGY, CAPE, FIRST_AID }
 const WEAPON_BASE := 6
 const WEAPON_MODELS := preload("res://weapon_models.gd")
-const NAMES := ["Armor", "Rapid-fire rounds", "Laser pen", "Energy drink", "Cloak cape", "First aid",
+const NAMES := ["Armor", "Ammunition supply", "Laser pen", "Energy drink", "Cloak cape", "First aid",
 	"Semi-auto rifle", "Sniper rifle", "Grenade launcher", "Compact SMG", "Burst carbine", "Pump shotgun", "Suppressed scout rifle"]
 const COLORS := [Color("#73a9f9"), Color("#ffbb63"), Color("#6cffa2"), Color("#eeb85c"), Color("#bd82ff"), Color("#f65e65"),
 	Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a"), Color("#ffd27a")]

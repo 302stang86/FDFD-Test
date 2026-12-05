@@ -7,6 +7,8 @@ const MODEL_TINT := [Color.WHITE, Color.WHITE, Color.WHITE, Color("#53676e"),
 	Color("#63724d"), Color("#806148"), Color("#496d63"), Color("#3d4247")]
 
 var muzzle: Marker3D
+var flash: MeshInstance3D
+var flash_left := 0.0
 var kind := 0
 var recoil := 0.0
 var aim_blend := 0.0
@@ -31,10 +33,29 @@ func build(marker: int, outfit_tint: Color) -> void:
 	add_child(muzzle)
 	var built: Dictionary = WEAPON_MODELS.build(self, kind, MODEL_TINT[kind])
 	muzzle.position = built.muzzle
+	flash = MeshInstance3D.new()
+	var flare := SphereMesh.new()
+	flare.radius = 0.045
+	flare.height = 0.09
+	flare.radial_segments = 6
+	flare.rings = 3
+	flash.mesh = flare
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color("#fff2b0")
+	flash.material_override = glow
+	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	muzzle.add_child(flash)
+	flash.scale = Vector3(1.0, 1.0, 3.0)
+	flash.position.z = -0.07
+	flash.hide()
 	aim_position = Vector3(0.0, -float(built.sight), -0.42)
 	build_hands()
 
 func reset_motion() -> void:
+	flash_left = 0.0
+	if is_instance_valid(flash):
+		flash.hide()
 	recoil = 0.0
 	aim_blend = 0.0
 	moving_blend = 0.0
@@ -44,8 +65,13 @@ func reset_motion() -> void:
 
 func punch() -> void:
 	recoil = minf(recoil * 0.35 + KICK[kind], KICK[kind] * 1.4)
+	flash_left = 0.035
+	flash.visible = kind != 6
 
 func animate(delta: float, aiming: bool, reload_progress: float, moving: bool) -> void:
+	flash_left = maxf(0.0, flash_left - delta)
+	if flash_left == 0.0:
+		flash.hide()
 	aim_blend = move_toward(aim_blend, 1.0 if aiming else 0.0, delta * 6.5)
 	moving_blend = move_toward(moving_blend, 1.0 if moving else 0.0, delta * 6.0)
 	walking_phase = fposmod(walking_phase + delta * 9.0, TAU)

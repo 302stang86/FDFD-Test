@@ -278,7 +278,7 @@ func apply(body: CharacterBody3D, kind: int, id: int) -> void:
 			if body == arena.player:
 				arena.update_hit_counter()
 		PICKUP.Kind.AMMO:
-			body.set_meta("rapid_fire", true)
+			arena.replenish_ammo(body)
 		PICKUP.Kind.LASER:
 			equip_laser(body, id % PICKUP.LASER_COLORS.size())
 		PICKUP.Kind.ENERGY:

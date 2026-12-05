@@ -104,6 +104,11 @@ const FALL_DAMAGE_DROP := FALL_STORY * 3.0 - 0.1
 const FALL_WARNING_DROP := FALL_STORY * 2.0 - 0.1
 var primary_id := -1
 var ammo_store := {}
+var reserve_store := {}
+var stamina := 100.0
+var sprint_locked := false
+const SPRINT_SPEED := 7.0
+const RESERVE_MAGAZINES := 4
 var map_id := 0
 var menu_preview := false
 var outfit_color := Color("#63774b")
@@ -204,6 +209,7 @@ var armor_hit_style: StyleBoxFlat
 var supplies: SUPPLY_DROPS
 var objectives: OBJECTIVES
 var reload := 0.0
+var reload_audio: AudioStreamPlayer
 var cooldown := 0.0
 var outcome := ""
 var fire_requested := false
@@ -702,6 +708,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			swap_weapon()
 		if event.physical_keycode == gameplay_keys.sidearm:
 			switch_sidearm()
+		if event.physical_keycode == gameplay_keys.reload and weapon_swap_allowed():
+			begin_reload()
 		if event.keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			clear_trigger()
@@ -828,6 +836,8 @@ func _physics_process(delta: float) -> void:
 			swap_weapon()
 		if touch.consume("SIDE"):
 			switch_sidearm()
+		if touch.consume("RELOAD"):
+			begin_reload()
 		if touch.consume("DOOR"):
 			var door := nearest_door()
 			if door != null:
@@ -836,7 +846,14 @@ func _physics_process(delta: float) -> void:
 	if touch != null:
 		jump_pressed = touch.consume("JUMP") or jump_pressed
 	update_crouch(delta)
-	var movement := player.basis * direction.limit_length() * (CROUCH_SPEED if crouched else SPEED)
+	var sprint_held := touch.held("SPRINT") if touch != null else key_held("sprint")
+	var sprinting := sprint_held and direction.z < -0.1 and not crouched and not player.climbing and player.is_on_floor() and not sprint_locked and not fire_held() and reload <= 0.0
+	stamina = move_toward(stamina, 0.0 if sprinting else 100.0, delta * (20.0 if sprinting else 14.0))
+	if stamina <= 0.0:
+		sprint_locked = true
+	elif stamina >= 30.0:
+		sprint_locked = false
+	var movement := player.basis * direction.limit_length() * (CROUCH_SPEED if crouched else (SPRINT_SPEED if sprinting else SPEED))
 	if update_climbing(-direction.z, jump_pressed):
 		movement = Vector3.ZERO
 		coyote_left = 0.0
@@ -868,7 +885,9 @@ func _physics_process(delta: float) -> void:
 	if reload > 0:
 		reload = maxf(reload - delta, 0)
 		if reload == 0:
-			ammo = magazine_size()
+			var loaded := mini(magazine_size() - ammo, reserve_ammo())
+			ammo += loaded
+			reserve_store[marker_id] = reserve_ammo() - loaded
 	bot_ai.update(delta)
 	update_hud()
 
@@ -1021,11 +1040,32 @@ func update_trigger(delta: float, held: bool, aiming: bool) -> void:
 	elif mode == MARKERS.BURST and shots_queued == 0:
 		cooldown += 0.23
 
+func reserve_ammo() -> int:
+	return int(reserve_store.get(marker_id, 0))
+
+func begin_reload() -> void:
+	if reload > 0.0 or ammo >= magazine_size() or reserve_ammo() <= 0:
+		return
+	clear_trigger()
+	reload = 0.01 if cheats.get("fast_reload", false) else RELOAD_TIMES[marker_id]
+	if is_instance_valid(reload_audio):
+		reload_audio.play()
+
+func replenish_ammo(body: CharacterBody3D) -> void:
+	if body == player:
+		for weapon in [MARKERS.PISTOL, primary_id]:
+			if weapon >= 0:
+				reserve_store[weapon] = mini(MAGAZINES[weapon] * 6, int(reserve_store.get(weapon, 0)) + MAGAZINES[weapon] * 2)
+		if ammo == 0:
+			begin_reload()
+	else:
+		body.set_meta("rapid_fire", true)
+
 func shoot(aiming: bool) -> void:
 	if not cheats.get("infinite_ammo", false):
 		ammo -= 1
 		if ammo == 0:
-			reload = 0.01 if cheats.get("fast_reload", false) else RELOAD_TIMES[marker_id]
+			begin_reload()
 	cooldown += SHOT_INTERVALS[marker_id] * fire_interval_scale(player)
 	shot_audio.play()
 	marker_view.punch()
@@ -1770,7 +1810,10 @@ func update_hud() -> void:
 		message = "Eliminated · Your teammate is still playing"
 	if online_coop and coop_round_result != 0 and outcome.is_empty():
 		message = ("Round won" if coop_round_result == 1 else "Round lost") + " · Next round shortly"
-	var status := "%s  ·  " % MARKERS.NAMES[marker_id] + ("Reloading" if reload > 0 else "%d / %d rounds" % [ammo, magazine_size()])
+	var status := "%s  ·  " % MARKERS.NAMES[marker_id] + ("Reloading" if reload > 0 else "%d / %d rounds" % [ammo, reserve_ammo()])
+	status += "   |   Stamina %d%%" % roundi(stamina)
+	if ammo == 0 and reserve_ammo() == 0 and reload <= 0.0:
+		status += "   |   OUT OF AMMO"
 	if player.get_meta("rapid_fire", false):
 		status += "   |   Rapid fire ×2"
 	var cloak := ceili(float(player.get_meta("cloak_seconds", 0.0)))
@@ -1976,6 +2019,10 @@ func equip_weapon(weapon: int) -> void:
 func reset_loadout() -> void:
 	primary_id = -1
 	ammo_store.clear()
+	reserve_store.clear()
+	reserve_store[MARKERS.PISTOL] = MAGAZINES[MARKERS.PISTOL] * RESERVE_MAGAZINES
+	stamina = 100.0
+	sprint_locked = false
 	var changed := marker_id != MARKERS.PISTOL
 	marker_id = MARKERS.PISTOL
 	if marker_view != null and changed:
@@ -1999,8 +2046,10 @@ func swap_weapon() -> void:
 	if old >= 0 and online_client == null:
 		supplies.spawn_weapon_drop(old, drop_point, 30.0)
 		ammo_store.erase(old)
+		reserve_store.erase(old)
 	primary_id = weapon
 	ammo_store.erase(weapon)
+	reserve_store[weapon] = MAGAZINES[weapon] * RESERVE_MAGAZINES
 	if marker_id != MARKERS.PISTOL:
 		marker_id = MARKERS.PISTOL
 		ammo = int(ammo_store.get(MARKERS.PISTOL, MAGAZINES[MARKERS.PISTOL]))
@@ -2019,7 +2068,24 @@ func create_shot_audio() -> void:
 	shot_audio = AudioStreamPlayer.new()
 	shot_audio.stream = SHOT_SOUNDS[MARKER_VIEW.MODEL_IDS[marker_id]]
 	shot_audio.pitch_scale = [1.0, 1.0, 1.0, 1.16, 0.95, 1.09, 1.26, 1.05][marker_id]
-	shot_audio.volume_db = -13.0 if marker_id == MARKERS.SCOUT else 0.0
-	shot_audio.volume_db = -13.0
+	shot_audio.volume_db = -18.0 if marker_id == MARKERS.SCOUT else -9.0
 	shot_audio.max_polyphony = 3
 	add_child(shot_audio)
+	if not is_instance_valid(reload_audio):
+		reload_audio = AudioStreamPlayer.new()
+		reload_audio.stream = make_reload_sound()
+		reload_audio.volume_db = -12.0
+		add_child(reload_audio)
+
+func make_reload_sound() -> AudioStreamWAV:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	var data := PackedByteArray()
+	data.resize(8820 * 2)
+	for i in 8820:
+		var time := float(i) / 22050.0
+		var pulse := exp(-absf(time - 0.035) * 145.0) + exp(-absf(time - 0.24) * 160.0)
+		data.encode_s16(i * 2, roundi(sin(time * TAU * 780.0) * pulse * 14000.0))
+	wav.data = data
+	return wav
