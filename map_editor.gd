@@ -71,6 +71,7 @@ var size_picker: OptionButton
 var built: Array = []
 var layout_root: Node3D
 var selection: Array[int] = []
+var selection_bounds_cache: Dictionary = {}
 var tool := "select"
 var place_id := ""
 var wall_style := "brick_low"
@@ -112,6 +113,7 @@ var info: Label
 var open_menu: MenuButton
 var palette_list: ItemList
 var asset_search: LineEdit
+var search_all_categories: CheckBox
 var favorite_ids: Array = []
 var recent_ids: Array = []
 var editor_prefs := ConfigFile.new()
@@ -467,6 +469,7 @@ func build_ui() -> void:
 	tools.columns = 2
 	left_box.add_child(tools)
 	add_button(tools, "Select all", select_visible_entities)
+	add_button(tools, "Deselect all", deselect_all_entities)
 	add_button(tools, "Delete", delete_selection)
 	add_button(tools, "Duplicate", duplicate_selection)
 	add_button(tools, "Rotate 90°", func(): rotate_selection(90.0))
@@ -571,6 +574,11 @@ func build_ui() -> void:
 	asset_search.placeholder_text = "Search all objects…"
 	asset_search.text_changed.connect(func(_value: String): fill_palette(category_pick.selected))
 	left_box.add_child(asset_search)
+	search_all_categories = CheckBox.new()
+	search_all_categories.text = "Search all categories"
+	search_all_categories.button_pressed = true
+	search_all_categories.toggled.connect(func(_on: bool): fill_palette(category_pick.selected))
+	left_box.add_child(search_all_categories)
 	category_pick = OptionButton.new()
 	category_pick.add_item("Favorites")
 	category_pick.add_item("Recently used")
@@ -697,6 +705,7 @@ func build_ui() -> void:
 	add_button(buttons, "Duplicate", duplicate_selection)
 	add_button(buttons, "Drop to ground", func(): property_changed("y", 0.0))
 	add_button(buttons, "Select visible", select_visible_entities)
+	add_button(buttons, "Deselect all", deselect_all_entities)
 	add_button(buttons, "Group", group_selection)
 	add_button(buttons, "Ungroup", ungroup_selection)
 	add_button(buttons, "Lock", lock_selection)
@@ -848,17 +857,20 @@ func fill_palette(index: int) -> void:
 	var category := category_pick.get_item_text(index)
 	var ids: Array = favorite_ids.duplicate() if category == "Favorites" else (recent_ids.duplicate() if category == "Recently used" else categories.get(category, []).duplicate())
 	var query := asset_search.text.strip_edges().to_lower()
-	if not query.is_empty() or category == "All assets":
+	if (not query.is_empty() and search_all_categories.button_pressed) or category == "All assets":
 		ids = []
 		for group in categories.values():
 			for id in group:
 				if not ids.has(id):
 					ids.append(id)
+	var known_ids := STREET_PROPS.catalog() + STREET_PROPS.EDITOR_PARTS.LABELS.keys()
 	for id in ids:
 		if id == "draw_fill" and not dev_images:
 			continue
 		var breakable := is_breakable(String(id))
 		if (asset_filter.selected == 1 and breakable) or (asset_filter.selected == 2 and not breakable):
+			continue
+		if not OUTLINE_LABELS.has(id) and not known_ids.has(id):
 			continue
 		var title: String = OUTLINE_LABELS[id] if OUTLINE_LABELS.has(id) else STREET_PROPS.label_of(id)[0]
 		if not query.is_empty() and not (query in title.to_lower() or query in String(id) or (breakable and "breakable" in query)):
@@ -884,7 +896,11 @@ func set_tool(name: String) -> void:
 	if terrain_controls != null:
 		terrain_controls.visible = name.begins_with("terrain_")
 	finish_draft(false)
+	end_drag()
 	border_corner = -1
+	if name != "select" and not selection.is_empty():
+		selection.clear()
+		selection_changed()
 	tool = name
 	for key in tool_buttons:
 		tool_buttons[key].button_pressed = key == name
@@ -1045,12 +1061,20 @@ func update_floor_visibility(index: int) -> void:
 		if node is Node3D:
 			node.visible = visible_on_floor
 
+func deselect_all_entities() -> void:
+	end_drag()
+	selection.clear()
+	selection_changed()
+	set_status("Selection cleared.")
+
 func select_visible_entities() -> void:
+	set_tool("select")
 	selection.clear()
 	for index in entities.size():
-		if floor_visible(entities[index]):
+		if floor_visible(entities[index]) and editable(entities[index]):
 			selection.append(index)
 	selection_changed()
+	set_status("Selected %d visible editable objects." % selection.size())
 
 func snap_value(point: Vector2) -> Vector2:
 	if not snap_on:
@@ -1234,9 +1258,11 @@ func draw_overlay() -> void:
 		if index >= entities.size():
 			continue
 		var entity: Dictionary = entities[index]
-		line_box(entity_bounds(index), Color("#ffd24a"))
+		if not selection_bounds_cache.has(index):
+			selection_bounds_cache[index] = entity_bounds(index)
+		line_box(selection_bounds_cache[index], Color("#ffd24a"))
 		any = true
-		if entity.get("k", "prop") != "prop":
+		if selection.size() == 1 and entity.get("k", "prop") != "prop":
 			for point in MAP_LAYOUT.points_of(entity):
 				var base := float(entity.get("y", 0.0)) + 0.1
 				line_between(Vector3(point.x - size, base, point.y), Vector3(point.x + size, base, point.y), Color("#4ae0ff"))
@@ -1305,6 +1331,7 @@ func current_layout() -> Dictionary:
 	return result
 
 func refresh_terrain_mesh(collision := true) -> void:
+	selection_bounds_cache.clear()
 	if is_instance_valid(sculpt_mesh):
 		remove_child(sculpt_mesh)
 		sculpt_mesh.queue_free()
@@ -1350,6 +1377,7 @@ func reset_terrain() -> void:
 	rebuild_perimeter()
 
 func rebuild_all() -> void:
+	selection_bounds_cache.clear()
 	refresh_terrain_mesh()
 	for child in layout_root.get_children():
 		layout_root.remove_child(child)
@@ -1360,6 +1388,7 @@ func rebuild_all() -> void:
 	selection_changed()
 
 func refresh_ground_visual(index:int) -> void:
+	selection_bounds_cache.erase(index)
 	for node in built[index]:
 		if is_instance_valid(node):
 			layout_root.remove_child(node)
@@ -1368,6 +1397,7 @@ func refresh_ground_visual(index:int) -> void:
 	update_floor_visibility(index)
 
 func rebuild_entity(index: int) -> void:
+	selection_bounds_cache.erase(index)
 	if terrain_enabled and (entities[index].get("k") in ["slab", "pond", "road"] or entities[index].get("id") == "build_floor"):
 		rebuild_all()
 		return
@@ -1539,6 +1569,7 @@ func delete_map() -> void:
 # --- selection and properties ----------------------------------------------------------------
 
 func selection_changed() -> void:
+	selection_bounds_cache.clear()
 	selection.assign(selection.filter(func(index: int): return index >= 0 and index < entities.size() and floor_visible(entities[index]) and editable(entities[index])))
 	if props_box == null:
 		return
@@ -1618,10 +1649,18 @@ func selection_changed() -> void:
 		spin["s"][1].suffix = ""
 		spin["s"][1].max_value = 3.0
 		closed_check.text = "Closed loop"
-	info.text = "%d objects on the map" % entities.size()
+	if has:
+		for key in spin:
+			spin[key][0].visible = spin[key][0].visible and common_property(key)
+		style_pick.visible = style_pick.visible and common_property("t")
+		light_picker.visible = light_picker.visible and common_property("light_mode")
+		closed_check.visible = closed_check.visible and common_property("closed")
+		if selection.size() > 1:
+			prop_title.text = "%d objects selected · shared properties only" % selection.size()
+	info.text = "%d objects on the map · %d selected" % [entities.size(), selection.size()]
 	if destruction_label != null:
 		destruction_label.text = destruction_description()
-		glass_picker.visible = not selection.is_empty() and String(entities[selection[0]].get("id","")).begins_with("build_window")
+		glass_picker.visible = not selection.is_empty() and selection.all(func(index: int): return String(entities[index].get("id","")).begins_with("build_window"))
 		if glass_picker.visible:
 			glass_picker.select(["build_window","build_window_glass","build_window_damaged","build_window_reinforced"].find(entities[selection[0]].get("id")))
 	suppress_ui = false
@@ -1747,8 +1786,28 @@ func clear_image_fill() -> void:
 		rebuild_entity(index)
 	set_status("Image fill cleared.")
 
+func property_semantic(entity: Dictionary, key: String) -> String:
+	var kind := String(entity.get("k", "prop"))
+	var id := String(entity.get("id", ""))
+	match key:
+		"x", "z", "r": return key if kind == "prop" else ""
+		"y": return "height" if kind in ["prop", "wall", "slab"] else ""
+		"pitch", "roll": return key if kind in ["prop", "slab"] else ""
+		"s": return "road_width" if kind == "road" else ("scale" if kind == "prop" and not id.begins_with("build_") and not STREET_PROPS.FLAG_PROPS.is_flag(id) else "")
+		"t": return "wall_style" if kind == "wall" else ""
+		"closed": return "sidewalks" if kind == "road" else ("closed_wall" if kind == "wall" else "")
+		"length": return "flag_radius" if STREET_PROPS.FLAG_PROPS.is_flag(id) else ("wall_length" if PARTS.WALL_IDS.has(id) else "")
+		"light_mode": return "light_mode" if STREET_PROPS.LIGHTS.LABELS.has(id) and id != "traffic_light" else ""
+	return ""
+
+func common_property(key: String) -> bool:
+	if selection.is_empty() or (selection.size() > 1 and key in ["x", "z"]):
+		return false
+	var semantic := property_semantic(entities[selection[0]], key)
+	return not semantic.is_empty() and selection.all(func(index: int): return property_semantic(entities[index], key) == semantic)
+
 func property_changed(key: String, value) -> void:
-	if suppress_ui or selection.is_empty():
+	if suppress_ui or not common_property(key):
 		return
 	checkpoint()
 	for index in selection:
@@ -1774,6 +1833,7 @@ func property_changed(key: String, value) -> void:
 		selection_changed()
 
 func apply_prop(index: int) -> void:
+	selection_bounds_cache.erase(index)
 	var entity: Dictionary = entities[index]
 	if terrain_enabled and MAP_LAYOUT.TERRAIN.ground_patch(entity):
 		refresh_ground_visual(index)
@@ -1795,6 +1855,19 @@ func apply_prop(index: int) -> void:
 		root.set_meta("keep_radius", float(root.get_meta("keep_radius")) * scl / old_scale)
 
 func delete_selection() -> void:
+	if selection.is_empty():
+		return
+	if selection.size() >= 10:
+		var snapshot := selection.duplicate()
+		ask("Delete %d selected objects? You can undo this action." % snapshot.size(), func():
+			if selection == snapshot:
+				delete_selected_confirmed()
+			else:
+				set_status("Selection changed; deletion cancelled."))
+		return
+	delete_selected_confirmed()
+
+func delete_selected_confirmed() -> void:
 	if selection.is_empty():
 		return
 	checkpoint()
@@ -1970,6 +2043,8 @@ func pick(screen: Vector2) -> int:
 	return best
 
 func handle_at(screen: Vector2) -> Array:
+	if selection.size() != 1:
+		return []
 	for index in selection:
 		var entity: Dictionary = entities[index]
 		if entity.get("k", "prop") == "prop":
@@ -2148,7 +2223,7 @@ func handle_key(event: InputEventKey) -> void:
 # --- select / drag ---------------------------------------------------------------------------
 
 func begin_select(mouse: Vector2, event: InputEventMouseButton) -> void:
-	var handle := handle_at(mouse)
+	var handle := [] if event.shift_pressed else handle_at(mouse)
 	if not handle.is_empty():
 		if event.ctrl_pressed:
 			var entity: Dictionary = entities[handle[0]]
@@ -2192,15 +2267,15 @@ func begin_select(mouse: Vector2, event: InputEventMouseButton) -> void:
 			selection.erase(hit)
 		else:
 			selection.append(hit)
-	elif not selection.has(hit):
-		selection = [hit]
+	else:
+		selection.assign([hit])
 		var group = entities[hit].get("editor_group", "")
 		if group != "":
 			for i in entities.size():
 				if i != hit and entities[i].get("editor_group", "") == group and editable(entities[i]) and floor_visible(entities[i]):
 					selection.append(i)
 	selection_changed()
-	if selection.is_empty():
+	if selection.is_empty() or event.shift_pressed:
 		return
 	var level := float(entities[hit].get("y", 0.0))
 	var start = ground_point(mouse, level)

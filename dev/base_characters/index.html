@@ -5,8 +5,8 @@
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script></head>
-<body><main><aside><h1>Base character lab</h1><small>FDFD TEST ONLY · Quaternius CC0</small><p>Fit layered clothing and equipment to either imported body, then test the original Field Day motion clips. This lab does not alter the roster.</p>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script><script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script></head>
+<body><main><aside><h1>Base character lab</h1><small>FDFD TEST ONLY · Quaternius CC0</small><p>Fit layered clothing and equipment to either imported body, then test the original Field Day motion clips. Export a test bot to try in the game; the bundled roster is never changed automatically.</p>
 <label for="base">Base model</label><select id="base"><option value="male">Male</option><option value="female">Female</option></select>
 <label for="height">Preview height</label><select id="height"><option value="1.60">5 ft 3 in</option><option value="1.75" selected>5 ft 9 in</option><option value="1.88">6 ft 2 in</option></select>
 <label for="build">Body build</label><select id="build"><option value="0.88">Slim</option><option value="1" selected>Standard</option><option value="1.12">Athletic</option><option value="1.22">Broad</option></select><label for="top">Top</label><select id="top"><option value="tee">T-shirt</option><option value="long">Long sleeve</option><option value="tank">Sleeveless</option><option value="jacket">Work jacket</option><option value="jersey">Paintball jersey</option></select><label for="topColor">Top color</label><input id="topColor" type="color" value="#345c83">
@@ -15,11 +15,11 @@
 <label for="armor">Armor</label><select id="armor"><option value="none">None</option><option value="vest">Kevlar vest</option><option value="carrier">Plate carrier</option><option value="pads">Knee and elbow pads</option></select>
 <label for="headgear">Headgear</label><select id="headgear"><option value="none">None</option><option value="helmet">Helmet</option><option value="cap">Cap</option><option value="mask">Paintball mask</option></select>
 <label for="gear">Equipment</label><select id="gear"><option value="none">None</option><option value="radio">Shoulder radio</option><option value="pouch">Utility pouch</option><option value="pack">Backpack</option><option value="pods">Paint pod belt</option></select>
-<label for="gearColor">Gear color</label><input id="gearColor" type="color" value="#252c36">
+<label for="gear2">Waist equipment</label><select id="gear2"><option value="none">None</option><option value="pouch">Utility pouch</option><option value="pods">Paint pod belt</option><option value="holster">Holster</option></select><label for="gear3">Back equipment</label><select id="gear3"><option value="none">None</option><option value="pack">Backpack</option><option value="tank">Air tank</option></select><label for="gearColor">Gear color</label><input id="gearColor" type="color" value="#252c36">
 <label for="animation">Field Day animation</label><select id="animation"><option value="">Manual pose</option></select><button id="play" disabled>Pause animation</button>
 <label for="pose">Manual rig check</label><select id="pose"><option value="rest">Bind pose</option><option value="arms">Arm bend</option><option value="stance">Leg bend</option></select>
 <label><input id="rig" type="checkbox" style="width:20px;min-height:20px;vertical-align:middle"> Show skeleton</label>
-<button id="reset">Reset camera</button><p id="status" role="status" aria-live="polite">Loading model…</p><small>Drag to orbit; scroll or pinch to zoom. Close this tab to return to the existing editor.</small></aside><section id="view" aria-label="Interactive character model"></section></main>
+<button id="reset">Reset camera</button><label for="slot">Test roster slot</label><select id="slot"></select><button id="export" disabled>Export test bot GLB</button><small>Import using the game's DEV test bot loader. This does not publish or replace bundled models.</small><p id="status" role="status" aria-live="polite">Loading model…</p><small>Drag to orbit; scroll or pinch to zoom. Close this tab to return to the existing editor.</small></aside><section id="view" aria-label="Interactive character model"></section></main>
 <script>
 (() => {
 const $=id=>document.getElementById(id), status=$('status');
@@ -33,28 +33,65 @@ function resetCamera(){camera.position.set(2.4,1.65,3.8);controls.target.set(0,0
 scene.add(new THREE.HemisphereLight(0xffffff,0x657287,1.6));const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(3,5,4);scene.add(light);
 scene.add(new THREE.GridHelper(8,16,0x7183a1,0x3b4964));
 let model,helper,bodyMesh,rest=new Map(),byName=new Map(),serial=0,baseHeight=1;
-let wearables=[],parentRest=new Map(),clipData={},activeClip=null,playing=true,elapsed=0,lastTime=performance.now();
-const clothingIds=['top','topColor','bottom','bottomColor','boots','armor','headgear','gear','gearColor'];
+let wearables=[],parentRest=new Map(),positionRest=new Map(),clipData={},activeClip=null,playing=true,elapsed=0,lastTime=performance.now();
+const clothingIds=['top','topColor','bottom','bottomColor','boots','armor','headgear','gear','gear2','gear3','gearColor'];
 const clipSelect=$('animation');
+const profiles=['Army fatigues','Ninja','Clown','Firefighter','Police officer','Bunny cosplay','Robot','Emo','Patchwork Jester','Trail Scout','Wraprunner','Revenant','Armored Sentinel'];
+profiles.forEach((name,i)=>{if(i!==5)$('slot').add(new Option(name,String(i)));});
+let exporting=false;
+function exportReady(){$('export').disabled=exporting||!model||Object.keys(clipData).length!==13||!THREE.GLTFExporter;}
+
 fetch('clips.json').then(r=>{if(!r.ok)throw Error('clips unavailable');return r.json();}).then(data=>{
- clipData=data;for(const n of Object.keys(data))clipSelect.add(new Option(n.replace(/([a-z])([A-Z])/g,'$1 $2'),n));
+ clipData=data;exportReady();for(const n of Object.keys(data))clipSelect.add(new Option(n.replace(/([a-z])([A-Z])/g,'$1 $2'),n));
 }).catch(()=>{clipSelect.add(new Option('Animation library unavailable',''));});
+function decodePosition(encoded){const v=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),d=new DataView(v.buffer),samples=[];for(let i=0;i<v.length;i+=8)samples.push({t:d.getInt16(i,true)/1000,p:new THREE.Vector3(...[2,4,6].map(j=>d.getInt16(i+j,true)/1000))});return samples;}
 function decodeTrack(encoded){const v=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)), d=new DataView(v.buffer), samples=[];
  for(let i=0;i<v.length;i+=10)samples.push({t:d.getInt16(i,true)/1000,q:new THREE.Quaternion(...[2,4,6,8].map(j=>d.getInt16(i+j,true)/32767)).normalize()});return samples;}
 function selectClip(){
- const raw=clipData[clipSelect.value];elapsed=0;playing=true;activeClip=raw?Object.fromEntries(Object.entries(raw).map(([n,v])=>[n,decodeTrack(v)])):null;
+ const raw=clipData[clipSelect.value];elapsed=0;playing=true;activeClip=raw?Object.fromEntries(Object.entries(raw).map(([n,v])=>[n,n==="@pelvis"?decodePosition(v):decodeTrack(v)])):null;
  $('play').disabled=!activeClip;$('play').textContent='Pause animation';$('pose').disabled=!!activeClip;
  if(activeClip)applyClip(0);else pose();
 }
+const loopClips=new Set(['Idle','Walk','Run','Crouch','CrouchWalk','Climb']);
+function resetRig(){for(const [bone,q] of rest){bone.quaternion.copy(q);bone.position.copy(positionRest.get(bone));}}
+function retargetQuaternion(name,q){const bone=byName.get(name),parent=parentRest.get(name);return parent.clone().invert().multiply(q).multiply(parent).multiply(rest.get(bone)).normalize();}
+function retargetPosition(p){const bone=byName.get('pelvis'),parent=parentRest.get('pelvis');return p.clone().multiplyScalar(baseHeight/1.78).applyQuaternion(parent.clone().invert()).add(positionRest.get(bone));}
 function applyClip(t){if(!activeClip||!model)return;
- const duration=Math.max(...Object.values(activeClip).map(a=>a[a.length-1].t));t=duration?t%duration:0;
- for(const [bone,q] of rest)bone.quaternion.copy(q);
+ const duration=Math.max(...Object.values(activeClip).map(a=>a[a.length-1].t));t=duration?(loopClips.has(clipSelect.value)?t%duration:Math.min(t,duration)):0;
+ resetRig();
  for(const [name,frames] of Object.entries(activeClip)){
- const bone=byName.get(name), parent=parentRest.get(name);if(!bone||!parent)continue;
+ const bone=byName.get(name==='@pelvis'?'pelvis':name);if(!bone)continue;
  let i=0;while(i+1<frames.length&&frames[i+1].t<t)i++;const a=frames[i],b=frames[Math.min(i+1,frames.length-1)],mix=b.t>a.t?Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))):0;
- const delta=a.q.clone().slerp(b.q,mix);bone.quaternion.copy(parent.clone().invert().multiply(delta).multiply(parent).multiply(rest.get(bone)));
+ if(name==='@pelvis')bone.position.copy(retargetPosition(a.p.clone().lerp(b.p,mix)));
+ else bone.quaternion.copy(retargetQuaternion(name,a.q.clone().slerp(b.q,mix)));
  }
 }
+function makeExportClips(){
+ return Object.entries(clipData).map(([name,data])=>{
+ const tracks=[];for(const [bone,encoded] of Object.entries(data)){
+ if(bone==='@pelvis'){const frames=decodePosition(encoded);tracks.push(new THREE.VectorKeyframeTrack('pelvis.position',frames.map(f=>f.t),frames.flatMap(f=>retargetPosition(f.p).toArray())));}
+ else if(byName.has(bone)){const frames=decodeTrack(encoded);tracks.push(new THREE.QuaternionKeyframeTrack(bone+'.quaternion',frames.map(f=>f.t),frames.flatMap(f=>retargetQuaternion(bone,f.q).toArray())));}
+ }
+ return new THREE.AnimationClip('FDFD_'+name,-1,tracks);
+ });
+}
+$('export').onclick=async()=>{
+ if(exporting||!model)return;exporting=true;exportReady();const wasPlaying=playing;playing=false;
+ const fields=[...document.querySelectorAll('select,input,button')];const disabled=fields.map(f=>f.disabled);fields.forEach(f=>f.disabled=true);
+ try{
+ resetRig();model.updateMatrixWorld(true);
+ const slot=Number($('slot').value);model.userData.fdfdBot={version:1,slot,personality:slot,height:Number($('height').value)};
+ const animations=makeExportClips();
+ const glb=await new Promise((resolve,reject)=>{
+ const timer=setTimeout(()=>reject(Error('Export timed out')),45000);
+ try{new THREE.GLTFExporter().parse(model,b=>{clearTimeout(timer);b instanceof ArrayBuffer?resolve(b):reject(Error('Invalid GLB output'));},{binary:true,animations,onlyVisible:true});}catch(e){clearTimeout(timer);reject(e);}
+ });
+ if(glb.byteLength>40*1024*1024)throw Error('GLB exceeds 40 MB');
+ const url=URL.createObjectURL(new Blob([glb],{type:'model/gltf-binary'})),a=document.createElement('a');a.href=url;a.download='FDFD-test-'+slot+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+ status.textContent='Test bot exported. Import the GLB from the DEV menu; bundled roster unchanged.';
+ }catch(e){status.textContent='Export failed: '+e.message;}
+ finally{delete model.userData.fdfdBot;playing=wasPlaying;exporting=false;fields.forEach((f,i)=>f.disabled=disabled[i]);exportReady();if(activeClip)applyClip(elapsed);else pose();}
+};
 clipSelect.onchange=selectClip;$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause animation':'Resume animation';};
 function clearWardrobe(){for(const o of wearables){if(o.parent)o.parent.remove(o);dispose(o);}wearables=[];}
 function shell(label,select,color,offset){
@@ -78,20 +115,23 @@ function rigid(name,boneName,geo,color,x,y,z){
 }
 const isArm=n=>/^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/.test(n);
 function wardrobe(){
- if(!bodyMesh)return;clearWardrobe();model.scale.setScalar(1);for(const [b,q] of rest)b.quaternion.copy(q);model.updateMatrixWorld(true);
- const top=$('top').value,bottom=$('bottom').value,armor=$('armor').value,gear=$('gear').value,head=$('headgear').value,c=$('gearColor').value;
+ if(!bodyMesh)return;clearWardrobe();model.scale.setScalar(1);resetRig();model.updateMatrixWorld(true);
+ const top=$('top').value,bottom=$('bottom').value,armor=$('armor').value,gear=new Set([$('gear').value,$('gear2').value,$('gear3').value]),head=$('headgear').value,c=$('gearColor').value;
  shell('Top',(x,y,z,n)=>y>.52&&y<.84&&(!isArm(n)||top!=='tank'&&Math.abs(x)<(['long','jacket','jersey'].includes(top)?.39:.22))&&!/^(neck|Head)/.test(n),$('topColor').value,top==='jacket'?.023:top==='jersey'?.018:.012);
  shell('Bottom',(x,y,z,n)=>y>.055&&y<.545&&(bottom!=='shorts'||y>.27)&&!isArm(n),$('bottomColor').value,bottom==='cargo'?.021:bottom==='tactical'?.025:.013);
  if($('boots').value!=='none')shell('Footwear',(x,y)=>y<($('boots').value==='boots'?.16:.075),'#252830',.014);
- if(armor==='vest'||armor==='carrier')shell('Body armor',(x,y,z,n)=>y>.55&&y<.78&&Math.abs(x)<.155&&!isArm(n),c,.043);
+ if(armor==='vest'||armor==='carrier')shell('Body armor',(x,y,z,n)=>y>.55&&y<.78&&Math.abs(x)<.155&&!isArm(n),c,armor==='carrier'?.055:.037);
  if(armor==='pads')shell('Pads',(x,y,z,n)=>((/calf|thigh/.test(n)&&y>.25&&y<.32)||(/lowerarm|upperarm/.test(n)&&Math.abs(x)>.24&&Math.abs(x)<.32))&&z>0,c,.025);
  if(head==='helmet'||head==='cap')shell('Headgear',(x,y,z)=>y>(head==='helmet'?.91:.94),c,.025);
  if(head==='mask')shell('Paintball mask',(x,y,z)=>y>.86&&y<.95&&z>0,c,.025);
  const box=(x,y,z)=>new THREE.BoxGeometry(x*baseHeight,y*baseHeight,z*baseHeight);
- if(gear==='radio')rigid('Radio','spine_03',box(.055,.095,.045),c,.105,.74,.075);
- if(gear==='pouch')rigid('Utility pouch','pelvis',box(.10,.13,.075),c,.12,.51,.06);
- if(gear==='pack')rigid('Backpack','spine_03',box(.20,.27,.10),c,0,.69,-.12);
- if(gear==='pods')for(let i=-1;i<=1;i++)rigid('Paint pod','pelvis',new THREE.CylinderGeometry(.025*baseHeight,.025*baseHeight,.15*baseHeight,12),c,i*.057,.51,-.11);
+ if(gear.has('radio'))rigid('Radio','spine_03',box(.055,.095,.045),c,.105,.74,.075);
+ if(gear.has('pouch'))rigid('Utility pouch','pelvis',box(.10,.13,.075),c,.12,.51,.06);
+ if(gear.has('pack'))rigid('Backpack','spine_03',box(.20,.27,.10),c,0,.69,-.12);
+ if(armor==='carrier')rigid('Front plate','spine_03',box(.17,.18,.035),c,0,.67,.105);
+ if(gear.has('holster'))rigid('Holster','thigh_r',box(.055,.12,.05),c,-.11,.46,.055);
+ if(gear.has('tank'))rigid('Air tank','spine_03',new THREE.CylinderGeometry(.055*baseHeight,.055*baseHeight,.25*baseHeight,16),c,.06,.66,-.13);
+ if(gear.has('pods'))for(let i=-1;i<=1;i++)rigid('Paint pod','pelvis',new THREE.CylinderGeometry(.025*baseHeight,.025*baseHeight,.15*baseHeight,12),c,i*.057,.51,-.11);
  adjustHeight();if(activeClip)applyClip(elapsed);else pose();
 }
 for(const id of clothingIds)$(id).onchange=wardrobe;
@@ -102,20 +142,20 @@ function resize(){const w=$('view').clientWidth,h=$('view').clientHeight;if(!w||
 new ResizeObserver(resize).observe($('view'));resize();
 function adjustHeight(){if(model){const h=Number($('height').value)/baseHeight,w=Number($('build').value);model.scale.set(h*w,h,h*w);}}
 function rotateWorld(name,axis,angle){const b=byName.get(name);if(!b)return;b.parent.updateWorldMatrix(true,false);const q=b.parent.getWorldQuaternion(new THREE.Quaternion()).invert();axis.applyQuaternion(q);b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));}
-function pose(){for(const [b,q] of rest)b.quaternion.copy(q);if(!model)return;
+function pose(){resetRig();if(!model)return;
 if($('pose').value==='arms'){rotateWorld('lowerarm_l',new THREE.Vector3(0,0,1),.65);rotateWorld('lowerarm_r',new THREE.Vector3(0,0,1),-.65);}
 if($('pose').value==='stance'){rotateWorld('thigh_l',new THREE.Vector3(1,0,0),-.35);rotateWorld('calf_l',new THREE.Vector3(1,0,0),.60);rotateWorld('thigh_r',new THREE.Vector3(1,0,0),.25);}
 }
-function load(){const token=++serial;status.textContent='Loading model…';loader.load($('base').value+'.gltf',g=>{
+function load(){const token=++serial;$('export').disabled=true;status.textContent='Loading model…';loader.load($('base').value+'.gltf',g=>{
 if(token!==serial){dispose(g.scene);return;}if(helper){scene.remove(helper);helper.geometry.dispose();helper.material.dispose();helper=null;}if(model){clearWardrobe();scene.remove(model);dispose(model);}
 model=new THREE.Group();model.add(g.scene);scene.add(model);g.scene.updateMatrixWorld(true);
 const box=new THREE.Box3().setFromObject(g.scene),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
 baseHeight=size.y||1;g.scene.position.sub(new THREE.Vector3(center.x,box.min.y,center.z));
-rest=new Map();byName=new Map();parentRest=new Map();bodyMesh=null;let meshes=0,verts=0;g.scene.traverse(o=>{if(o.isBone){rest.set(o,o.quaternion.clone());byName.set(o.name,o);parentRest.set(o.name,o.parent.getWorldQuaternion(new THREE.Quaternion()));}if(o.isSkinnedMesh){meshes++;verts+=o.geometry.attributes.position.count;if(!bodyMesh||o.geometry.attributes.position.count>bodyMesh.geometry.attributes.position.count)bodyMesh=o;o.frustumCulled=false;}});
-adjustHeight();wardrobe();helper=new THREE.SkeletonHelper(g.scene);helper.visible=$('rig').checked;scene.add(helper);
-status.textContent=rest.size+' bones · '+meshes+' skinned meshes\n'+verts.toLocaleString()+' vertices · '+g.animations.length+' supplied animation clips\nSkinned wardrobe and core-joint animation preview. Gameplay export remains disabled.';
+rest=new Map();byName=new Map();parentRest=new Map();positionRest=new Map();bodyMesh=null;let meshes=0,verts=0;g.scene.traverse(o=>{if(o.isBone){rest.set(o,o.quaternion.clone());positionRest.set(o,o.position.clone());byName.set(o.name,o);parentRest.set(o.name,o.parent.getWorldQuaternion(new THREE.Quaternion()));}if(o.isSkinnedMesh){meshes++;verts+=o.geometry.attributes.position.count;if(!bodyMesh||o.geometry.attributes.position.count>bodyMesh.geometry.attributes.position.count)bodyMesh=o;o.frustumCulled=false;}});
+adjustHeight();wardrobe();exportReady();helper=new THREE.SkeletonHelper(g.scene);helper.visible=$('rig').checked;scene.add(helper);
+status.textContent=rest.size+' bones · '+meshes+' skinned meshes\n'+verts.toLocaleString()+' vertices · '+g.animations.length+' supplied animation clips\nSkinned wardrobe and full-body animation preview. Test bot GLB export is available when clips load.';
 },undefined,()=>{if(token===serial)status.textContent='Unable to load selected model. Previous model remains visible. Try again.';});}
 $('base').onchange=load;$('height').onchange=adjustHeight;$('build').onchange=adjustHeight;$('pose').onchange=pose;$('rig').onchange=()=>{if(helper)helper.visible=$('rig').checked;};$('reset').onclick=resetCamera;
-renderer.setAnimationLoop(()=>{const now=performance.now(),dt=Math.min(.1,(now-lastTime)/1000);lastTime=now;if(activeClip&&playing){elapsed+=dt;applyClip(elapsed);}controls.update();renderer.render(scene,camera);});load();
+renderer.setAnimationLoop(()=>{const now=performance.now(),dt=Math.min(.1,(now-lastTime)/1000);lastTime=now;if(activeClip&&playing&&!exporting){elapsed+=dt;applyClip(elapsed);}controls.update();renderer.render(scene,camera);});load();
 })();
 </script></body></html>

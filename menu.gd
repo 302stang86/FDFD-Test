@@ -1257,8 +1257,7 @@ func open_dev() -> void:
 		dev_bot_status = dev_bot.restore_original()
 		refresh_dev_status(status, test)
 		dialog.reset_size())
-	if not OS.has_feature("web"):
-		menu_button(form, "Import Test Bot GLB", func(): pick_test_bot(status, test))
+	menu_button(form, "Import Test Bot GLB", func(): pick_test_bot(status, test))
 	restore.tooltip_text = "Remove the local roster replacement."
 	refresh_dev_status(status, test)
 	add_child(dialog)
@@ -1274,6 +1273,36 @@ func refresh_dev_status(status: Label, test: Button) -> void:
 		status.text = "%s test replacement · %s personality" % [ROSTER.profile(dev_bot.slot)[0], ROSTER.profile(dev_bot.personality)[2]]
 
 func pick_test_bot(status: Label, test: Button) -> void:
+	if not can_use_dev():
+		return
+	if OS.has_feature("web"):
+		dev_save_callback = JavaScriptBridge.create_callback(func(args: Array):
+			save_web_test_bot(args)
+			if args.size() == 1 and args[0] is JavaScriptObject:
+				dev_bot_status = String(args[0].result)
+			if is_instance_valid(status) and is_instance_valid(test):
+				refresh_dev_status(status, test))
+		var window := JavaScriptBridge.get_interface("window")
+		window.fdfdImportTestBot = dev_save_callback
+		JavaScriptBridge.eval("""
+			(() => {
+				const receive = window.fdfdImportTestBot;
+				delete window.fdfdImportTestBot;
+				const input = document.createElement('input');
+				input.type = 'file';
+				input.accept = '.glb,model/gltf-binary';
+				input.onchange = async () => {
+					const file = input.files?.[0];
+					if (!file) return;
+					try {
+						const data = file.size <= 40 * 1024 * 1024 ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array();
+						receive({data, result: null});
+					} catch (error) { console.error("File read failed", error); }
+				};
+				input.click();
+			})()
+		""", true)
+		return
 	var picker := FileDialog.new()
 	picker.title = "Import roster test bot"
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
