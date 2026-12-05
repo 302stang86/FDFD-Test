@@ -172,7 +172,7 @@ func _input(event: InputEvent) -> void:
 			fingers[index] = action
 			if action.begins_with("FIRE"):
 				presses["FIRE"] = true
-			elif action in ["JUMP", "DOOR", "SWAP", "SIDE", "MENU"]:
+			elif action in ["JUMP", "DOOR", "SWAP", "SIDE", "RELOAD", "MENU"]:
 				presses[action] = true
 			elif action == "AIM":
 				aim_on = not aim_on
