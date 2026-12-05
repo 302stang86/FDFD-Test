@@ -132,6 +132,10 @@ var crouched := false
 var camera: Camera3D
 var marker_view: MARKER_VIEW
 var hud: Label
+var compass_label: Label
+var damage_label: Label
+var damage_left := 0.0
+var damage_source := Vector3.ZERO
 var loss_popup: ColorRect
 var return_button: Button
 var health_bar: ProgressBar
@@ -314,6 +318,26 @@ func _ready() -> void:
 	hud.add_theme_constant_override("outline_size", 6)
 	overlay.add_child(hud)
 	create_hit_counter(overlay)
+	compass_label = Label.new()
+	compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	compass_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	compass_label.add_theme_font_size_override("font_size", 17)
+	compass_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	compass_label.add_theme_constant_override("outline_size", 5)
+	overlay.add_child(compass_label)
+	compass_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	compass_label.offset_top = -54
+	compass_label.offset_bottom = -28
+	damage_label = Label.new()
+	damage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	damage_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	damage_label.add_theme_color_override("font_color", Color("#ff4b4b"))
+	damage_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	damage_label.add_theme_constant_override("outline_size", 5)
+	overlay.add_child(damage_label)
+	damage_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	damage_label.offset_top = 78
+	damage_label.offset_bottom = 105
 	crosshair = CROSSHAIR.new()
 	crosshair.style_index = crosshair_style
 	crosshair.ink = crosshair_color
@@ -1401,6 +1425,8 @@ func apply_paint_hit(ball: Paintball, hit: Dictionary) -> void:
 	var normal: Vector3 = hit["normal"]
 	if target == player:
 		if (not online_coop or online_host) and ball.team != 0 and (ball.burst == null or ball.burst.register(player)):
+			damage_source = ball.source
+			damage_left = 1.4
 			hurt_player()
 	elif target is CharacterBody3D:
 		if target == opponent:
@@ -1418,6 +1444,8 @@ func apply_paint_hit(ball: Paintball, hit: Dictionary) -> void:
 				damage_bot(target, ball.source, ball.team)
 	else:
 		add_splat(position_hit, normal, ball.color, 0.035)
+		if is_instance_valid(spatial_audio):
+			spatial_audio.material_impact(position_hit, camera.global_position, "solid", false)
 	if online_client == null and not timed_match and outcome.is_empty() and remaining_opponents() == 0:
 		if mobile_mode:
 			show_match_result("Arena cleared!")
@@ -1973,6 +2001,19 @@ func flash_edges(strength: float) -> void:
 	edge_glow = maxf(edge_glow, strength)
 
 func _process(delta: float) -> void:
+	if is_instance_valid(compass_label) and is_instance_valid(player):
+		var heading := fposmod(rad_to_deg(-player.rotation.y), 360.0)
+		var direction: String = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][int(round(heading / 45.0)) % 8]
+		compass_label.text = "%s  •  %03d°" % [direction, roundi(heading) % 360]
+		damage_left = maxf(0.0, damage_left - delta)
+		damage_label.visible = damage_left > 0.0
+		if damage_left > 0.0:
+			var offset := player.global_basis.inverse() * (damage_source - player.global_position)
+			var side := "FRONT" if offset.z < 0.0 else "REAR"
+			if absf(offset.x) > absf(offset.z):
+				side = "RIGHT" if offset.x > 0.0 else "LEFT"
+			damage_label.text = "INCOMING • " + side
+			damage_label.modulate.a = minf(1.0, damage_left * 2.0)
 	if is_instance_valid(spatial_audio) and is_instance_valid(camera):
 		var actors: Array = bots.duplicate()
 		if is_instance_valid(opponent) and has_opponent_pose and not actors.has(opponent):

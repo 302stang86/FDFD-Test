@@ -10,6 +10,8 @@ const LABELS := {
 	"motion_light": ["Motion floodlight", "ML"],
 }
 
+const DESTRUCT := preload("res://destructible_prop.gd")
+var breakable: StaticBody3D
 var fixture: String
 var lamp: Light3D
 var bulbs: Array[StandardMaterial3D] = []
@@ -49,6 +51,11 @@ func build(id: String, preview_only: bool) -> void:
 		_:
 			box(origin, Vector3(0.45, 0.25, 0.19), steel)
 			bulbs.append(box(origin - Vector3(0, 0, 0.12), Vector3(0.36, 0.15, 0.08), Color("#dcc6a4")))
+	if not preview_only:
+		var break_point := origin + (Vector3(1.35,0,0.14) if id == "traffic_light" else Vector3.ZERO)
+		var dimensions := Vector3(0.32,0.82,0.24) if id == "traffic_light" else Vector3(0.44,0.25,0.44)
+		breakable = DESTRUCT.create(self, break_point, dimensions, Color(0.0,0.0,0.0,0.0), 3 if id == "traffic_light" else 1, "light", true)
+		breakable.visual.hide()
 	if preview_only:
 		set_process(false)
 		return
@@ -95,9 +102,13 @@ func _process(delta: float) -> void:
 		update_lamp()
 
 func update_lamp() -> void:
+	var broken: bool = is_instance_valid(breakable) and breakable.remaining <= 0
+	if is_instance_valid(breakable):
+		breakable.visual.hide()
 	var enabled := mode == 1 or (mode == 0 and daytime != 0)
 	if fixture == "motion_light":
 		enabled = enabled and not nearby.is_empty()
+	enabled = enabled and not broken
 	lamp.visible = enabled
 	lamp.light_energy = output * (0.78 + 0.22 * sin(elapsed * 17.0) if fixture == "flicker_light" else 1.0)
 	for material in bulbs:
@@ -105,10 +116,13 @@ func update_lamp() -> void:
 		material.emission = material.albedo_color
 
 func update_signal() -> void:
+	var broken: bool = is_instance_valid(breakable) and breakable.remaining <= 0
+	if is_instance_valid(breakable):
+		breakable.visual.hide()
 	var phase := fmod(elapsed, 20.0)
 	var active := 0 if phase < 9.0 else (2 if phase < 17.0 else 1)
 	for i in bulbs.size():
-		bulbs[i].emission_enabled = i == active
+		bulbs[i].emission_enabled = not broken and i == active
 		bulbs[i].emission = bulbs[i].albedo_color
 
 func box(at: Vector3, dimensions: Vector3, color: Color, solid := false) -> StandardMaterial3D:
