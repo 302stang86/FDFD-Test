@@ -35,7 +35,7 @@ jobs:
       - name: Export the game
         shell: bash
         env:
-          ROSTER_PUBLISHER_URL: ${{ vars.ROSTER_PUBLISHER_URL || 'https://fdfd.mp1-cf8.workers.dev' }}
+          ROSTER_PUBLISHER_URL: ${{ vars.TEST_ROSTER_PUBLISHER_URL || '' }}
         run: |
           build="build-${GITHUB_SHA:0:12}"
           site="$RUNNER_TEMP/site"
@@ -66,14 +66,14 @@ jobs:
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Fire Defense Field Day</title>
+            <title>Fire Defense Field Day — TEST</title>
             <script>
-              if (/^\/fdfd\/build-[0-9a-f]{12}(?:\/(?:index\.html)?)?$/.test(location.pathname)) {
-                location.replace('/fdfd/?v=$build');
+              if (/^\/FDFD-Test\/build-[0-9a-f]{12}(?:\/(?:index\.html)?)?$/.test(location.pathname)) {
+                location.replace('/FDFD-Test/?v=$build');
               }
             </script>
           </head>
-          <body><a href="/fdfd/?v=$build">Open the latest Fire Defense Field Day build</a></body>
+          <body><a href="/FDFD-Test/?v=$build">Open the latest Fire Defense Field Day — TEST build</a></body>
           </html>
           EOF
       - uses: actions/upload-pages-artifact@v4
