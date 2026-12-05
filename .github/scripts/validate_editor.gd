@@ -67,5 +67,19 @@ func test_editor() -> void:
 		push_error("Global search did not return matching assets")
 		quit(1)
 		return
+	# Imported furniture must retain visual meshes and normalized collisions.
+	var furniture = load("res://furniture_assets.gd")
+	for id in furniture.MODELS:
+		var fixture := StaticBody3D.new()
+		root.add_child(fixture)
+		if not furniture.build(fixture,id) or fixture.find_children("*","MeshInstance3D",true,false).is_empty() or fixture.find_children("*","CollisionShape3D",true,false).is_empty():
+			push_error("Upgraded furniture invalid: "+id)
+			quit(1)
+			return
+		fixture.queue_free()
+	if not is_instance_valid(editor.asset_thumbnail_toggle) or not is_instance_valid(editor.asset_thumbnail_preview):
+		push_error("Asset thumbnail controls failed to initialize")
+		quit(1)
+		return
 	print("EDITOR_SMOKE_OK")
 	quit(0)

@@ -13,10 +13,15 @@ const MODELS := {
 	"wood_tall_cabinet": ["cabinet_1",Vector3(1.15,2,.66),false],
 	"wood_shelf": ["shelf_4",Vector3(1.2,1.6,.5),false],
 }
+# Retain imported scenes for this session. Godot converts legacy mesh surfaces on
+# first load; retaining the resource avoids repeating that conversion per prop.
+static var scene_cache: Dictionary = {}
 static func build(root: StaticBody3D,id: String) -> bool:
 	if not MODELS.has(id): return false
 	var spec: Array = MODELS[id]
-	var scene := load("res://assets/Furnitures/Scenes/furniture/furniture_%s.tscn" % spec[0]) as PackedScene
+	if not scene_cache.has(id):
+		scene_cache[id] = load("res://assets/Furnitures/Scenes/furniture/furniture_%s.tscn" % spec[0])
+	var scene := scene_cache[id] as PackedScene
 	if scene == null: return false
 	var source := scene.instantiate()
 	var meshes := source.find_children("*","MeshInstance3D",true,false)

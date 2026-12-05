@@ -130,6 +130,15 @@ const REPLACEMENTS := {"build_window":"build_window_glass","bus_stop":"glass_bus
 var category_pick: OptionButton
 var asset_filter: OptionButton
 var catalog_count: Label
+var asset_thumbnail_cache: Dictionary = {}
+var asset_thumbnail_queue: Array[String] = []
+var asset_thumbnail_generation := 0
+var asset_thumbnail_busy := false
+var asset_thumbnail_viewport: SubViewport
+var asset_thumbnail_root: Node3D
+var asset_thumbnail_camera: Camera3D
+var asset_thumbnail_preview: TextureRect
+var asset_thumbnail_toggle: CheckBox
 var selected_asset_label: Label
 var tool_buttons := {}
 var wall_pick: OptionButton
@@ -601,13 +610,27 @@ func build_ui() -> void:
 	selected_asset_label.text = "Choose an asset for live placement preview"
 	selected_asset_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left_box.add_child(selected_asset_label)
+	asset_thumbnail_toggle = CheckBox.new()
+	asset_thumbnail_toggle.text = "Object thumbnails"
+	asset_thumbnail_toggle.button_pressed = true
+	asset_thumbnail_toggle.toggled.connect(func(_on: bool): fill_palette(category_pick.selected))
+	left_box.add_child(asset_thumbnail_toggle)
+	asset_thumbnail_preview = TextureRect.new()
+	asset_thumbnail_preview.custom_minimum_size = Vector2(0, 112)
+	asset_thumbnail_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	asset_thumbnail_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	asset_thumbnail_preview.hide()
+	left_box.add_child(asset_thumbnail_preview)
+	build_asset_thumbnail_viewport()
 	palette_list = ItemList.new()
+	palette_list.fixed_icon_size = Vector2i(48,48)
 	palette_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	palette_list.custom_minimum_size.y = 320
 	palette_list.item_selected.connect(func(index: int):
 		place_id = palette_list.get_item_metadata(index)
 		remember_asset(place_id)
 		selected_asset_label.text = palette_list.get_item_text(index)
+		update_asset_thumbnail_preview()
 		set_tool(place_id if OUTLINE_LABELS.has(place_id) else "place"))
 	left_box.add_child(palette_list)
 	var quick := HFlowContainer.new()
@@ -880,11 +903,113 @@ func fill_palette(index: int) -> void:
 		palette_list.add_item(title)
 		var row := palette_list.item_count - 1
 		palette_list.set_item_metadata(row, id)
+		if asset_thumbnail_toggle.button_pressed and asset_thumbnail_cache.has(id):
+			palette_list.set_item_icon(row, asset_thumbnail_cache[id])
 		if breakable:
 			palette_list.set_item_custom_fg_color(row, Color("#ffd08b"))
 		if id == place_id:
 			palette_list.select(row)
 	catalog_count.text = "%d matching assets" % palette_list.item_count
+	queue_asset_thumbnails()
+
+func build_asset_thumbnail_viewport() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	asset_thumbnail_viewport = SubViewport.new()
+	asset_thumbnail_viewport.size = Vector2i(160,160)
+	asset_thumbnail_viewport.own_world_3d = true
+	asset_thumbnail_viewport.transparent_bg = false
+	asset_thumbnail_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(asset_thumbnail_viewport)
+	var environment := WorldEnvironment.new()
+	environment.environment = Environment.new()
+	environment.environment.background_mode = Environment.BG_COLOR
+	environment.environment.background_color = Color("#1b2b3f")
+	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.environment.ambient_light_color = Color("#c2d5ef")
+	environment.environment.ambient_light_energy = 0.7
+	asset_thumbnail_viewport.add_child(environment)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-35,-35,0)
+	light.light_energy = 1.3
+	asset_thumbnail_viewport.add_child(light)
+	asset_thumbnail_root = Node3D.new()
+	asset_thumbnail_viewport.add_child(asset_thumbnail_root)
+	asset_thumbnail_camera = Camera3D.new()
+	asset_thumbnail_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	asset_thumbnail_camera.current = true
+	asset_thumbnail_viewport.add_child(asset_thumbnail_camera)
+
+func update_asset_thumbnail_preview() -> void:
+	if asset_thumbnail_preview == null:
+		return
+	var show := asset_thumbnail_toggle.button_pressed and asset_thumbnail_cache.has(place_id)
+	asset_thumbnail_preview.visible = show
+	asset_thumbnail_preview.texture = asset_thumbnail_cache.get(place_id) if show else null
+
+func queue_asset_thumbnails() -> void:
+	asset_thumbnail_generation += 1
+	asset_thumbnail_queue.clear()
+	update_asset_thumbnail_preview()
+	if not is_instance_valid(asset_thumbnail_viewport) or not asset_thumbnail_toggle.button_pressed:
+		return
+	for i in palette_list.item_count:
+		var id := String(palette_list.get_item_metadata(i))
+		if not OUTLINE_LABELS.has(id) and not asset_thumbnail_cache.has(id):
+			asset_thumbnail_queue.append(id)
+	if not asset_thumbnail_busy:
+		call_deferred("render_asset_thumbnails")
+
+func render_asset_thumbnails() -> void:
+	if asset_thumbnail_busy or not is_instance_valid(asset_thumbnail_viewport):
+		return
+	asset_thumbnail_busy = true
+	while is_inside_tree() and not asset_thumbnail_queue.is_empty():
+		var id: String = asset_thumbnail_queue.pop_front()
+		var generation := asset_thumbnail_generation
+		for child in asset_thumbnail_root.get_children():
+			asset_thumbnail_root.remove_child(child)
+			child.queue_free()
+		var instance := STREET_PROPS.new().place(asset_thumbnail_root,id,Vector2.ZERO,0.0,0.0,1.0,true)
+		if not is_instance_valid(instance):
+			continue
+		var bounds := AABB()
+		var first := true
+		for node in instance.find_children("*","MeshInstance3D",true,false):
+			var mesh := node as MeshInstance3D
+			if mesh.mesh == null:
+				continue
+			var box: AABB = mesh.global_transform * mesh.get_aabb()
+			bounds = box if first else bounds.merge(box)
+			first = false
+		if first:
+			continue
+		instance.remove_from_group("keep_out")
+		var extent := maxf(0.25, bounds.size.length())
+		var centre := bounds.get_center()
+		asset_thumbnail_camera.position = centre + Vector3(1,0.75,1).normalized() * extent * 2.0
+		asset_thumbnail_camera.look_at(centre)
+		asset_thumbnail_camera.size = extent * 1.1
+		asset_thumbnail_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		await RenderingServer.frame_post_draw
+		if not is_inside_tree() or not is_instance_valid(asset_thumbnail_viewport):
+			break
+		var image := asset_thumbnail_viewport.get_texture().get_image()
+		if image != null and not image.is_empty():
+			var texture := ImageTexture.create_from_image(image)
+			asset_thumbnail_cache[id] = texture
+			if generation == asset_thumbnail_generation and asset_thumbnail_toggle.button_pressed:
+				for row in palette_list.item_count:
+					if String(palette_list.get_item_metadata(row)) == id:
+						palette_list.set_item_icon(row,texture)
+				update_asset_thumbnail_preview()
+		# One render per frame, so filters and construction input remain responsive.
+		await get_tree().process_frame
+	if is_instance_valid(asset_thumbnail_root):
+		for child in asset_thumbnail_root.get_children():
+			asset_thumbnail_root.remove_child(child)
+			child.queue_free()
+	asset_thumbnail_busy = false
 
 # --- tools -----------------------------------------------------------------------------------
 

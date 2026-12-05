@@ -9,13 +9,18 @@
 <body><main><aside><h1>Base character lab</h1><small>FDFD TEST ONLY · Quaternius CC0</small><p>Fit layered clothing and equipment to either imported body, then test the original Field Day motion clips. Export a test bot to try in the game; the bundled roster is never changed automatically.</p>
 <label for="base">Base model</label><select id="base"><option value="male">Male</option><option value="female">Female</option></select>
 <label for="height">Preview height</label><select id="height"><option value="1.60">5 ft 3 in</option><option value="1.75" selected>5 ft 9 in</option><option value="1.88">6 ft 2 in</option></select>
-<label for="build">Body build</label><select id="build"><option value="0.88">Slim</option><option value="1" selected>Standard</option><option value="1.12">Athletic</option><option value="1.22">Broad</option></select><label for="top">Top</label><select id="top"><option value="tee">T-shirt</option><option value="long">Long sleeve</option><option value="tank">Sleeveless</option><option value="jacket">Work jacket</option><option value="jersey">Paintball jersey</option></select><label for="topColor">Top color</label><input id="topColor" type="color" value="#345c83">
-<label for="bottom">Bottom</label><select id="bottom"><option value="cargo">Cargo pants</option><option value="jeans">Jeans</option><option value="shorts">Cargo shorts</option><option value="tactical">Tactical trousers</option></select><label for="bottomColor">Bottom color</label><input id="bottomColor" type="color" value="#414a3e">
-<label for="boots">Footwear</label><select id="boots"><option value="boots">Combat boots</option><option value="shoes">Sneakers</option><option value="none">None</option></select>
+<label for="build">Body build</label><select id="build"><option value="0.88">Slim</option><option value="1" selected>Standard</option><option value="1.12">Athletic</option><option value="1.22">Broad</option></select><label for="top">Top</label><select id="top"><option value="tee">T-shirt</option><option value="long">Long sleeve</option><option value="tank">Sleeveless</option><option value="jacket">Work jacket</option><option value="jersey">Paintball jersey</option><option value="hoodie">Hoodie</option><option value="uniform">Uniform shirt</option><option value="turnout">Firefighter coat</option><option value="flannel">Flannel shirt</option></select><label for="topColor">Top color</label><input id="topColor" type="color" value="#345c83">
+<label for="bottom">Bottom</label><select id="bottom"><option value="cargo">Cargo pants</option><option value="jeans">Jeans</option><option value="shorts">Cargo shorts</option><option value="tactical">Tactical trousers</option><option value="loose">Loose cargo trousers</option><option value="bootcut">Boot-cut jeans</option><option value="turnout">Firefighter trousers</option></select><label for="bottomColor">Bottom color</label><input id="bottomColor" type="color" value="#414a3e">
+<label for="boots">Footwear</label><select id="boots"><option value="boots">Combat boots</option><option value="shoes">Sneakers</option><option value="workboots">Work boots</option><option value="high">High-top shoes</option><option value="none">None</option></select>
 <label for="armor">Armor</label><select id="armor"><option value="none">None</option><option value="vest">Kevlar vest</option><option value="carrier">Plate carrier</option><option value="pads">Knee and elbow pads</option></select>
-<label for="headgear">Headgear</label><select id="headgear"><option value="none">None</option><option value="helmet">Helmet</option><option value="cap">Cap</option><option value="mask">Paintball mask</option></select>
+<label for="headgear">Headgear</label><select id="headgear"><option value="none">None</option><option value="helmet">Helmet</option><option value="cap">Cap</option><option value="mask">Paintball mask</option><option value="firehelmet">Firefighter helmet</option><option value="beanie">Beanie</option><option value="hardhat">Hard hat</option></select>
 <label for="gear">Equipment</label><select id="gear"><option value="none">None</option><option value="radio">Shoulder radio</option><option value="pouch">Utility pouch</option><option value="pack">Backpack</option><option value="pods">Paint pod belt</option></select>
-<label for="gear2">Waist equipment</label><select id="gear2"><option value="none">None</option><option value="pouch">Utility pouch</option><option value="pods">Paint pod belt</option><option value="holster">Holster</option></select><label for="gear3">Back equipment</label><select id="gear3"><option value="none">None</option><option value="pack">Backpack</option><option value="tank">Air tank</option></select><label for="gearColor">Gear color</label><input id="gearColor" type="color" value="#252c36">
+<label for="gear2">Waist equipment</label><select id="gear2"><option value="none">None</option><option value="pouch">Utility pouch</option><option value="pods">Paint pod belt</option><option value="holster">Holster</option></select><label for="gear3">Back equipment</label><select id="gear3"><option value="none">None</option><option value="pack">Backpack</option><option value="tank">Air tank</option></select><label for="face">Face accessory</label><select id="face"><option value="none">None</option><option value="goggles">Goggles</option><option value="glasses">Safety glasses</option><option value="gaiter">Neck gaiter</option></select>
+<label for="hands">Hands</label><select id="hands"><option value="none">None</option><option value="gloves">Full gloves</option><option value="fingerless">Fingerless gloves</option><option value="wristguards">Wrist guards</option></select>
+<label for="belt">Belt</label><select id="belt"><option value="none">None</option><option value="utility">Utility belt</option><option value="leather">Leather belt</option><option value="suspenders">Suspenders</option></select>
+<label for="trim">Garment trim color</label><input id="trim" type="color" value="#a8b0b3">
+<label for="details">Garment detail</label><select id="details"><option value="standard">Standard</option><option value="utility">Utility pockets</option><option value="reinforced">Reinforced panels</option><option value="reflective">Reflective striping</option></select>
+<label for="gearColor">Gear color</label><input id="gearColor" type="color" value="#252c36">
 <label for="animation">Field Day animation</label><select id="animation"><option value="">Manual pose</option></select><button id="play" disabled>Pause animation</button>
 <label for="pose">Manual rig check</label><select id="pose"><option value="rest">Bind pose</option><option value="arms">Arm bend</option><option value="stance">Leg bend</option></select>
 <label><input id="rig" type="checkbox" style="width:20px;min-height:20px;vertical-align:middle"> Show skeleton</label>
@@ -34,7 +39,7 @@ scene.add(new THREE.HemisphereLight(0xffffff,0x657287,1.6));const light=new THRE
 scene.add(new THREE.GridHelper(8,16,0x7183a1,0x3b4964));
 let model,helper,bodyMesh,rest=new Map(),byName=new Map(),serial=0,baseHeight=1;
 let wearables=[],parentRest=new Map(),positionRest=new Map(),clipData={},activeClip=null,playing=true,elapsed=0,lastTime=performance.now();
-const clothingIds=['top','topColor','bottom','bottomColor','boots','armor','headgear','gear','gear2','gear3','gearColor'];
+const clothingIds=['top','topColor','bottom','bottomColor','boots','armor','headgear','gear','gear2','gear3','face','hands','belt','trim','details','gearColor'];
 const clipSelect=$('animation');
 const profiles=['Army fatigues','Ninja','Clown','Firefighter','Police officer','Bunny cosplay','Robot','Emo','Patchwork Jester','Trail Scout','Wraprunner','Revenant','Armored Sentinel'];
 profiles.forEach((name,i)=>{if(i!==5)$('slot').add(new Option(name,String(i)));});
@@ -102,7 +107,7 @@ function shell(label,select,color,offset){
  for(let i=0;i<orig.length;i+=3)if(keep[orig[i]]&&keep[orig[i+1]]&&keep[orig[i+2]])indices.push(orig[i],orig[i+1],orig[i+2]);
  if(!indices.length)return;
  const geo=new THREE.BufferGeometry(), positions=new Float32Array(p.count*3);
- for(let i=0;i<p.count;i++){positions[i*3]=p.getX(i)+n.getX(i)*offset;positions[i*3+1]=p.getY(i)+n.getY(i)*offset;positions[i*3+2]=p.getZ(i)+n.getZ(i)*offset;}
+ for(let i=0;i<p.count;i++){const ease=typeof offset==="function"?offset(p.getY(i)/baseHeight):offset;positions[i*3]=p.getX(i)+n.getX(i)*ease;positions[i*3+1]=p.getY(i)+n.getY(i)*ease;positions[i*3+2]=p.getZ(i)+n.getZ(i)*ease;}
  geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.setAttribute('normal',n.clone());geo.setAttribute('skinIndex',si.clone());geo.setAttribute('skinWeight',sw.clone());geo.setIndex(indices);
  const mat=new THREE.MeshStandardMaterial({color,roughness:.85,side:THREE.DoubleSide,skinning:true});
  const mesh=new THREE.SkinnedMesh(geo,mat);mesh.name=label;mesh.frustumCulled=false;mesh.bind(bodyMesh.skeleton,bodyMesh.bindMatrix.clone());mesh.position.copy(bodyMesh.position);mesh.quaternion.copy(bodyMesh.quaternion);mesh.scale.copy(bodyMesh.scale);bodyMesh.parent.add(mesh);wearables.push(mesh);
@@ -114,17 +119,90 @@ function rigid(name,boneName,geo,color,x,y,z){
  bodyMesh.parent.add(mesh);mesh.position.set(x*baseHeight,y*baseHeight,z*baseHeight);mesh.updateMatrixWorld(true);bone.attach(mesh);wearables.push(mesh);
 }
 const isArm=n=>/^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/.test(n);
+// Separate beveled details attach to the same rig and are included in exported models.
+// Query the actual bind-pose body surface rather than assuming one torso depth.
+function frontSurface(x,y,side=1){
+ const p=bodyMesh.geometry.attributes.position;let best=-Infinity,depth=0;
+ for(let i=0;i<p.count;i++){
+ const dx=p.getX(i)/baseHeight-x,dy=p.getY(i)/baseHeight-y;
+ if(dx*dx+dy*dy>.0025)continue;
+ const score=side*p.getZ(i)/baseHeight-3*(dx*dx+dy*dy);
+ if(score>best){best=score;depth=p.getZ(i)/baseHeight;}
+ }return depth;
+}
+function bevelBox(w,h,d){
+ const a=w*baseHeight,b=h*baseHeight,r=Math.min(a,b)*.15;
+ const shape=new THREE.Shape();
+ shape.moveTo(-a/2+r,-b/2);shape.lineTo(a/2-r,-b/2);shape.lineTo(a/2,-b/2+r);shape.lineTo(a/2,b/2-r);shape.lineTo(a/2-r,b/2);shape.lineTo(-a/2+r,b/2);shape.lineTo(-a/2,b/2-r);shape.lineTo(-a/2,-b/2+r);shape.closePath();
+ const g=new THREE.ExtrudeGeometry(shape,{depth:d*baseHeight,bevelEnabled:false,steps:1});g.translate(0,0,-d*baseHeight/2);return g;
+}
+function detail(name,bone,w,h,d,color,x,y,side=1,extra=.014){
+ rigid(name,bone,bevelBox(w,h,d),color,x,y,frontSurface(x,y,side)+side*(extra+d/2));
+}
 function wardrobe(){
  if(!bodyMesh)return;clearWardrobe();model.scale.setScalar(1);resetRig();model.updateMatrixWorld(true);
  const top=$('top').value,bottom=$('bottom').value,armor=$('armor').value,gear=new Set([$('gear').value,$('gear2').value,$('gear3').value]),head=$('headgear').value,c=$('gearColor').value;
- shell('Top',(x,y,z,n)=>y>.52&&y<.84&&(!isArm(n)||top!=='tank'&&Math.abs(x)<(['long','jacket','jersey'].includes(top)?.39:.22))&&!/^(neck|Head)/.test(n),$('topColor').value,top==='jacket'?.023:top==='jersey'?.018:.012);
- shell('Bottom',(x,y,z,n)=>y>.055&&y<.545&&(bottom!=='shorts'||y>.27)&&!isArm(n),$('bottomColor').value,bottom==='cargo'?.021:bottom==='tactical'?.025:.013);
- if($('boots').value!=='none')shell('Footwear',(x,y)=>y<($('boots').value==='boots'?.16:.075),'#252830',.014);
+ const trim=$('trim').value,details=$('details').value,face=$('face').value,hands=$('hands').value,belt=$('belt').value;
+ const long=['long','jacket','jersey','hoodie','uniform','turnout','flannel'].includes(top),thick=['jacket','hoodie','turnout'].includes(top);
+ const darkTop=new THREE.Color($('topColor').value).multiplyScalar(.65),darkBottom=new THREE.Color($('bottomColor').value).multiplyScalar(.65);
+ shell('Top',(x,y,z,n)=>y>.52&&y<.84&&(!isArm(n)||top!=='tank'&&Math.abs(x)<(long?.42:.24))&&!/^(neck|Head)/.test(n),$('topColor').value,thick?.028:top==='jersey'?.019:.012);
+ shell('Bottom',(x,y,z,n)=>y>.055&&y<.545&&(bottom!=='shorts'||y>.27)&&!isArm(n),$('bottomColor').value,bottom==='bootcut'?(y=>.014+.026*Math.max(0,1-y/.20)):['cargo','tactical','loose','turnout'].includes(bottom)?(bottom==='loose'?.036:.024):.014);
+ if($('boots').value!=='none')shell('Footwear',(x,y)=>y<(['boots','workboots'].includes($('boots').value)?.16:$('boots').value==='high'?.11:.075),'#252830',.014);
  if(armor==='vest'||armor==='carrier')shell('Body armor',(x,y,z,n)=>y>.55&&y<.78&&Math.abs(x)<.155&&!isArm(n),c,armor==='carrier'?.055:.037);
  if(armor==='pads')shell('Pads',(x,y,z,n)=>((/calf|thigh/.test(n)&&y>.25&&y<.32)||(/lowerarm|upperarm/.test(n)&&Math.abs(x)>.24&&Math.abs(x)<.32))&&z>0,c,.025);
- if(head==='helmet'||head==='cap')shell('Headgear',(x,y,z)=>y>(head==='helmet'?.91:.94),c,.025);
+ if(['helmet','cap','firehelmet','beanie','hardhat'].includes(head))shell('Headgear',(x,y,z)=>y>(['helmet','firehelmet','hardhat'].includes(head)?.91:.94),c,.025);
  if(head==='mask')shell('Paintball mask',(x,y,z)=>y>.86&&y<.95&&z>0,c,.025);
  const box=(x,y,z)=>new THREE.BoxGeometry(x*baseHeight,y*baseHeight,z*baseHeight);
+ // Cuffs, hems, collars and seam panels carry the original skin weights.
+ shell('Shirt hem',(x,y,z,n)=>y>.528&&y<.550&&!isArm(n),darkTop,thick?.037:.019);
+ if(long) shell('Cuffs',(x,y,z,n)=>/lowerarm/.test(n)&&Math.abs(x)>.36&&Math.abs(x)<.42,darkTop,.027);
+ if(['uniform','flannel','jacket','turnout'].includes(top)){
+ shell('Collar',(x,y,z,n)=>y>.795&&y<.835&&Math.abs(x)<.075&&!isArm(n),darkTop,.035);
+ detail('Front closure','spine_03',.012,.22,.008,trim,0,.68,1,thick?.031:.016);
+ }
+ if(top==='hoodie'){
+ const hood=new THREE.SphereGeometry(.075*baseHeight,16,12);hood.scale(1,.88,.62);
+ rigid('Folded hood','spine_03',hood,darkTop,0,.795,frontSurface(0,.795,-1)-.039);
+ detail('Hood drawcord L','spine_03',.007,.082,.007,trim,.028,.746);
+ detail('Hood drawcord R','spine_03',.007,.082,.007,trim,-.028,.746);
+ }
+ if(top==='flannel'){
+ for(const y of [.585,.645,.705,.765])shell('Flannel stripe',(x,py,z,n)=>!isArm(n)&&Math.abs(py-y)<.014,darkTop,.019);
+ }
+ if(['hoodie','jacket','turnout'].includes(top)){
+ detail('Left jacket pocket','spine_01',.085,.075,.018,darkTop,.065,.582,1,.03);
+ detail('Right jacket pocket','spine_01',.085,.075,.018,darkTop,-.065,.582,1,.03);
+ }
+ if(top==='uniform'||details==='utility')for(const x of [-.075,.075]){
+ detail('Chest pocket','spine_03',.065,.065,.015,darkTop,x,.73,1,.022);
+ detail('Chest pocket flap','spine_03',.072,.018,.021,trim,x,.759,1,.028);
+ }
+ if(['cargo','tactical','loose','turnout'].includes(bottom)||details==='utility')for(const [x,bone] of [[.075,'thigh_l'],[-.075,'thigh_r']]){
+ detail('Cargo leg pocket',bone,.073,.105,.022,darkBottom,x,.39,1,.025);
+ detail('Cargo flap',bone,.08,.025,.03,trim,x,.44,1,.027);
+ }
+ if(details==='reinforced'||bottom==='tactical')shell('Reinforced knees',(x,y,z,n)=>/calf|thigh/.test(n)&&y>.245&&y<.33&&z>0, darkBottom,.038);
+ if(details==='reflective'||top==='turnout'||bottom==='turnout'){
+ shell('Reflective torso tape',(x,y,z,n)=>!isArm(n)&&y>.58&&y<.61,trim,.043);
+ if(long)shell('Reflective arm tape',(x,y,z,n)=>isArm(n)&&Math.abs(x)>.29&&Math.abs(x)<.34,trim,.036);
+ shell('Reflective leg tape',(x,y,z,n)=>/calf/.test(n)&&y>.15&&y<.19,trim,.039);
+ }
+ if($('boots').value!=='none')shell('Shoe soles',(x,y)=>y<.025,'#15191d',.018);
+ if(head==='cap'||head==='hardhat'||head==='firehelmet'){
+ rigid('Helmet brim','Head',box(head==='firehelmet'?.22:.16,.016,.12),c,0,.937,.075);
+ if(head==='firehelmet')detail('Helmet shield','Head',.062,.068,.012,trim,0,.953,1,.029);
+ }
+ if(face==='goggles'||face==='glasses'){
+ for(const x of [-.035,.035])detail('Eye lens','Head',.058,.033,.017,face==='goggles'?'#333a43':'#59758b',x,.918,1,.014);
+ detail('Lens bridge','Head',.025,.012,.012,c,0,.916,1,.019);
+ }
+ if(face==='gaiter')shell('Neck gaiter',(x,y,z,n)=>y>.82&&y<.9&&Math.abs(x)<.085,c,.018);
+ if(hands!=='none')shell('Hand protection',(x,y,z,n)=>hands==='wristguards'?/lowerarm|hand/.test(n)&&Math.abs(x)>.40&&Math.abs(x)<.45:hands==='fingerless'?/^hand_/.test(n):/^(hand|thumb|index|middle|ring|pinky)/.test(n),c,.012);
+ if(belt!=='none'){
+ shell('Waist belt',(x,y,z,n)=>!isArm(n)&&y>.511&&y<.535,c,.035);
+ detail('Belt buckle','pelvis',.037,.025,.01,trim,0,.523,1,.037);
+ if(belt==='suspenders')for(const x of [-.075,.075])detail('Suspender strap','spine_03',.025,.24,.008,c,x,.67,1,.022);
+ }
  if(gear.has('radio'))rigid('Radio','spine_03',box(.055,.095,.045),c,.105,.74,.075);
  if(gear.has('pouch'))rigid('Utility pouch','pelvis',box(.10,.13,.075),c,.12,.51,.06);
  if(gear.has('pack'))rigid('Backpack','spine_03',box(.20,.27,.10),c,0,.69,-.12);
