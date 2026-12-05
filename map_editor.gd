@@ -2608,8 +2608,9 @@ func import_map_json() -> void:
 			input.accept = '.json,application/json';
 			input.onchange = async () => {
 				const file = input.files?.[0];
-				if (!file || file.size > 10 * 1024 * 1024) return;
-				try { receive(await file.text()); } catch {}
+				if (!file) return;
+				if (file.size > 10 * 1024 * 1024) { receive(""); return; }
+				try { receive(await file.text()); } catch (error) { console.error("Map import failed", error); receive(""); }
 			};
 			input.click();
 		})()
@@ -2618,14 +2619,18 @@ func import_map_json() -> void:
 func receive_map_json(args: Array) -> void:
 	if args.size() != 1:
 		return
-	var parsed = JSON.parse_string(String(args[0]))
+	call_deferred("apply_imported_map_json", String(args[0]))
+
+func apply_imported_map_json(data: String) -> void:
+	var parsed = JSON.parse_string(data)
 	if not parsed is Dictionary or not parsed.get("layout") is Dictionary or not MAP_LAYOUT.valid_published(parsed["layout"]):
 		set_status("Invalid map JSON or map exceeds layout limits.")
 		return
 	var title := String(parsed.get("title", "Imported map")).strip_edges().left(40)
 	if title.is_empty():
 		title = "Imported map"
-	ask("Open imported map? Current unsaved edits will be replaced. Saved maps remain unchanged.", func():
+	var count: int = parsed["layout"]["objects"].size()
+	ask("Open imported map \"%s\" (%d objects)? Current unsaved edits will be replaced. Saved maps remain unchanged." % [title, count], func():
 		load_layout(parsed["layout"], title)
 		dirty = true
-		set_status("Imported " + title + ". Use Save map to save it."))
+		set_status("Imported %s (%d objects). Use Save map to save it." % [title, entities.size()]))
