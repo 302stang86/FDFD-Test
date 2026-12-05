@@ -149,7 +149,7 @@ input[type=color]::-webkit-color-swatch{border:0;border-radius:6px}
   <aside id="side">
     <div class="brand">
       <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="4.5" r="2.5"/><path d="M12 7v7M5 9l7 1 7-1M12 14l-4 7M12 14l4 7"/></svg></div>
-      <div><div class="brand-top">FIRE DEFENSE</div><div class="brand-main">MANNEQUIN STUDIO</div></div>
+      <div><div class="brand-top">FIRE DEFENSE</div><div class="brand-main">CHARACTER STUDIO</div></div>
     </div>
     <div class="top-row"><button id="resetBtn" class="btn">Start over</button></div>
     <nav id="tabs"></nav>
@@ -3128,10 +3128,10 @@ const mkEl = (tag, cls, html) => { const e = document.createElement(tag); if (cl
 const TABS = [
   { id: 'body', label: 'Body', c: '#ff4fa3' },
   { id: 'face', label: 'Face', c: '#ff7a2f' },
-  { id: 'size', label: 'Sizes', c: '#ffd23f' },
-  { id: 'clothes', label: 'Clothes', c: '#2fd8f5' },
+  
+  { id: 'clothes', label: 'Wardrobe', c: '#2fd8f5' },
   { id: 'pose', label: 'Pose', c: '#b6f23a' },
-  { id: 'attach', label: 'Attach', c: '#8b5cf6' },
+  { id: 'attach', label: 'Attachments', c: '#8b5cf6' },
   { id: 'render', label: 'Render', c: '#ff7a2f' },
   ...(botConfig ? [{ id: 'bot', label: 'Bot Profile', c: '#54dbc4' }] : [])
 ];
@@ -3368,7 +3368,24 @@ function applyBodyType(sex, fit) {
 }
 
 /* ---- Body tab ---- */
+const QUICK_BUILDS = [['Runner','Slim'],['Average','Average'],['Athletic','Athletic'],['Bodybuilder','Muscular'],['Heavy','Heavyset']];
+let advancedBody = false;
 function tabBody(body) {
+  add(body,H_('Body presets'));
+  body.appendChild(mkEl('div','note','Choose a base body, then a build. Clothing and saved animations remain compatible with the existing Field Day rig.'));
+  const setBody = (sex,fit) => { const height=state.height; const face={jaw:state.jaw,earSize:state.earSize,eyeSize:state.eyeSize,noseSize:state.noseSize}; applyBodyType(sex,fit); Object.assign(state,face,{height}); queueRebuild(false); save(); renderTab(); };
+  chips(body,[['male','Male'],['female','Female'],['neutral','Neutral / legacy']],sex=>setBody(sex,QUICK_BUILDS.some(([k])=>k===state.fit)?state.fit:'Average'),sex=>state.sex===sex);
+  chips(body,QUICK_BUILDS,fit=>setBody(state.sex,fit),fit=>state.fit===fit);
+  add(body,R_('height','Height',1.45,2.05,0.01,feetAndInchesFromMeters));
+  add(body,C_('skin','Skin tone',PAL.skin),state,null,null);
+  add(body,C_('eyeColor','Eye color',PAL.eye),state,null,null);
+  add(body,H_('Hair'));
+  add(body,S_('hair','Style',[['none','None'],['buzz','Buzz cut'],['short','Short'],['medium','Medium'],['long','Long'],['bob','Bob'],['ponytail','Ponytail'],['bun','Bun'],['mohawk','Mohawk'],['afro','Afro']]));
+  add(body,C_('hairColor','Hair color',PAL.hair),state,null,null);
+  const more=mkEl('button','btn',advancedBody?'Hide advanced body controls':'Advanced body controls');more.onclick=()=>{advancedBody=!advancedBody;renderTab();};body.appendChild(more);
+  if(advancedBody){advancedBodyControls(body);tabSize(body);}
+}
+function advancedBodyControls(body) {
   body.appendChild(makeCtl(H_('Body type')));
   body.appendChild(mkEl('div', 'note', 'Pick a sex first, then a fitness type. Both set starting values; every slider below and in the Sizes tab still works afterward.'));
   chips(body, [['neutral', 'Mannequin'], ['male', 'Male'], ['female', 'Female']], k => { applyBodyType(k, state.fit === 'none' ? 'Average' : state.fit); }, k => state.sex === k);
@@ -3781,6 +3798,8 @@ function wardrobePieces() {
   ['Headgear', S_('headgear', 'Headgear', [['none', 'None'], ['fire', 'Fire helmet'], ['hardhat', 'Hard hat'], ['army', 'Army helmet'], ['police', 'Police cap'], ['cap', 'Baseball cap'], ['beanie', 'Beanie'], ['cowboy', 'Cowboy hat'], ['tophat', 'Top hat'], ['ninja', 'Ninja hood'], ['bunny', 'Bunny ears'], ['bucket', 'Bucket hat'], ['beret', 'Beret'], ['headband', 'Headband'], ['bandana', 'Bandana'], ['visor', 'Visor'], ['headphones', 'Headphones']])],
   ['Eyewear', S_('glasses', 'Style', [['none','None'],['round','Round glasses'],['sun','Sunglasses'],['goggles','Tactical goggles'],['paintmask','Paintball mask']])],
   ...WARDROBE_ITEMS.map(([id, label, choices]) => [label, S_(id, 'Style', [['none', 'None'], ...choices])]),
+  ['Backpacks & tanks', S_('pack','Style',[['none','None'],['backpack','Backpack'],['tactical','Tactical backpack'],['tank','Air tanks']])],
+  ['Neckwear', S_('scarf','Style',[['none','None'],['scarf','Scarf']])],
   ['Paintball pads and pods', S_('protection', 'Style', [])],
   ];
 }
@@ -3828,6 +3847,8 @@ function wardrobeItemSettings(body, piece) {
     add(body, C_('soleColor', 'Sole color', PAL.cloth));
     add(body, C_('laceColor', 'Laces or straps', PAL.cloth));
   }
+  if (piece === 'pack') add(body,C_('packColor','Color',PAL.cloth));
+  if (piece === 'scarf') add(body,C_('scarfColor','Color',PAL.cloth));
   if (piece === 'belt') {
     add(body, C_('beltColor', 'Belt color', PAL.cloth));
     add(body, C_('zipColor', 'Buckle color', PAL.cloth));
@@ -3961,7 +3982,39 @@ const WARDROBE_GRAPHIC_TARGETS = {
   top: 'Top', bottom: 'Bottom', shoes: 'Shoes', belt: 'Belt', gloves: 'Gloves',
   armor: 'Armor', headgear: 'Headgear', glasses: 'Eyewear', protection: 'Pads',
 };
-let wardrobeSection = 'clothing', wardrobePiece = 'top', wardrobePanel = 'styles', wardrobeGraphicType = 'piece';
+let wardrobeSection = 'catalog', wardrobePiece = 'top', wardrobePanel = 'styles', wardrobeGraphicType = 'piece';
+let wardrobeSearch = '';
+let wardrobeCategory = 'all';
+const WARDROBE_GROUPS = {
+  all: null, upper: ['top','baseTop','sleeveL','sleeveR'], lower: ['bottom','baseBottom','sockL','sockR'],
+  footwear:['shoes'], head:['headgear','glasses','scarf','choker'], armor:['armor','protection'],
+  equipment:['pack','belt','holster','utilityPouch','suspenders'], hands:['gloves','watch','wristband']
+};
+function wardrobeCatalog(body) {
+  add(body,H_('Searchable asset library'));
+  const search=mkEl('input','txt');search.type='search';search.placeholder='Search clothing, armor, accessories…';search.value=wardrobeSearch;
+  body.appendChild(search);
+  const filters=mkEl('div','chips');body.appendChild(filters);
+  const results=mkEl('div','wardrobe-style-grid');body.appendChild(results);
+  const count=mkEl('div','note');body.insertBefore(count,results);
+  const draw=()=>{
+    results.replaceChildren();let n=0;const q=wardrobeSearch.trim().toLowerCase();
+    for(const [label,spec] of wardrobePieces()){
+      const allowed=WARDROBE_GROUPS[wardrobeCategory];if(allowed&&!allowed.includes(spec.k))continue;
+      for(const [key,name] of spec.opts){
+        if(key==='none'||(q&&!((label+' '+name).toLowerCase().includes(q))))continue;
+        n++;const btn=mkEl('button','chip-btn wardrobe-style'+(state[spec.k]===key?' on':''));
+        const thumbnail=WARDROBE_THUMBNAILS[spec.k+'/'+key];
+        if(thumbnail){const img=document.createElement('img');img.src=thumbnail;img.alt='';btn.appendChild(img);}
+        btn.append(document.createTextNode(name+' · '+label));
+        btn.onclick=()=>{state[spec.k]=key;done();wardrobePiece=spec.k;wardrobeSection=BASIC_CLOTHING.has(spec.k)?'clothing':'gear';wardrobePanel='details';renderTab();};results.appendChild(btn);
+      }
+    }count.textContent=n+' matching styles';
+  };
+  const labels=[['all','All'],['upper','Tops'],['lower','Bottoms'],['footwear','Footwear'],['head','Head & face'],['armor','Armor'],['equipment','Equipment'],['hands','Hands & wrists']];
+  for(const [key,label] of labels){const b=mkEl('button','chip-btn'+(wardrobeCategory===key?' on':''),label);b.onclick=()=>{wardrobeCategory=key;for(const x of filters.children)x.classList.remove('on');b.classList.add('on');draw();};filters.appendChild(b);}
+  search.oninput=()=>{wardrobeSearch=search.value;draw();};draw();
+}
 const BASIC_CLOTHING = new Set(['top', 'bottom', 'shoes', 'baseTop', 'baseBottom', 'sockL', 'sockR']);
 
 function tabClothes(body) {
@@ -3972,8 +4025,9 @@ function tabClothes(body) {
     body.scrollTop = 0;
     renderTab();
   };
-  chips($('wardrobeNav'), [['outfits','Outfits'],['clothing','Clothing'],['gear','Gear'],['preview','Preview']],
+  chips($('wardrobeNav'), [['catalog','All assets'],['outfits','Outfits'],['clothing','Clothing'],['gear','Gear'],['preview','Preview']],
     key => switchView('section', key), key => key === wardrobeSection);
+  if (wardrobeSection === 'catalog') { wardrobeCatalog(body); return; }
   if (wardrobeSection === 'outfits') { wardrobeOutfits(body); return; }
   if (wardrobeSection === 'preview') { wardrobePreviewSettings(body); return; }
 
