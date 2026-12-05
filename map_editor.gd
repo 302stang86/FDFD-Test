@@ -447,9 +447,14 @@ func build_ui() -> void:
 	left.offset_top = 90
 	left.offset_left = 8
 	left.offset_right = 285
-	left.offset_bottom = -38
+	left.offset_bottom = 0
+	var library_scroll := ScrollContainer.new()
+	library_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	library_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+	left.add_child(library_scroll)
 	var left_box := VBoxContainer.new()
-	left.add_child(left_box)
+	left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	library_scroll.add_child(left_box)
 	var library_heading := Label.new()
 	library_heading.text = "ASSET LIBRARY"
 	style_heading(library_heading)
@@ -563,6 +568,7 @@ func build_ui() -> void:
 	left_box.add_child(category_pick)
 	palette_list = ItemList.new()
 	palette_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	palette_list.custom_minimum_size.y = 320
 	palette_list.item_selected.connect(func(index: int):
 		place_id = palette_list.get_item_metadata(index)
 		remember_asset(place_id)
@@ -689,6 +695,7 @@ func build_ui() -> void:
 	var bottom := PanelContainer.new()
 	root.add_child(bottom)
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.offset_left = 285
 	bottom.add_theme_stylebox_override("panel", editor_style(Color("#172b40"),Color("#365772"),0,5))
 	status = Label.new()
 	status.add_theme_color_override("font_color",Color("#a9cce8"))
