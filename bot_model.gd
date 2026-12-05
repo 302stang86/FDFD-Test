@@ -204,7 +204,7 @@ func update_motion(facing: Vector3, speed: float, delta: float) -> void:
 
 # A paintball hit leaves a splat on the character. `point` is in world space.
 func paint(point: Vector3, normal: Vector3, color: Color) -> void:
-	var splat := PAINT_SPLAT.make(color, randf_range(0.083, 0.115))
+	var splat := PAINT_SPLAT.make(Color("#a51b20"), randf_range(0.055, 0.085))
 	var local := model.to_local(point)
 	local.x = clampf(local.x, -0.24, 0.24)
 	local.z = clampf(local.z, -0.16, 0.16)

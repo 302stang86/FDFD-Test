@@ -22,7 +22,7 @@ const CONFIG_FILE := "user://field-day.cfg"
 const CHEAT_HASH := "97aa791eaa8aee573cd373f0c352ea67d7788d6aa00849b0eea29ba3f5fcb0e6" # SHA-256 of the cheat password
 const CHEAT_OPTIONS := {
 	"god_mode": "God mode (cannot be tagged)",
-	"infinite_ammo": "Infinite paintballs",
+	"infinite_ammo": "Infinite ammunition",
 	"one_hit": "One-hit tags (bots go down in one hit)",
 	"fast_reload": "Instant reload",
 }
@@ -175,7 +175,7 @@ func _ready() -> void:
 	drawer = menu_panel(side, Color("#18163de8"))
 	var drawer_shell := VBoxContainer.new()
 	drawer.add_child(drawer_shell)
-	var sections := ["Operative", "Paint & Aim", "Arena", "Match Rules", "Multiplayer", "Settings", "Controls", "Mouse / Trackpad"]
+	var sections := ["Operative", "Weapons & Aim", "Arena", "Match Rules", "Multiplayer", "Settings", "Controls", "Mouse / Trackpad"]
 	var accents := [Color("#ff4fa3"), Color("#ff7a2f"), Color("#2fd8f5"), Color("#b6f23a"), Color("#ffd23f"), Color("#54dbc4"), Color("#a798ff"), Color("#2fd8f5"), Color("#2fd8f5")]
 	for index in range(sections.size()):
 		var section: String = sections[index]
@@ -204,7 +204,7 @@ func _ready() -> void:
 	personality_label = add_label("")
 	personality_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	outfits.select(saved_option("outfit", 5, outfits.item_count))
-	home = drawer_views["Paint & Aim"]
+	home = drawer_views["Weapons & Aim"]
 	build_aim_controls()
 	home = drawer_views["Arena"]
 	maps = picker("Map", [])
@@ -301,9 +301,9 @@ func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
-		PAINT_BUTTON.spawn_paint_splatter(get_viewport(), event.position)
+		pass
 	elif event is InputEventScreenTouch and event.pressed:
-		PAINT_BUTTON.spawn_paint_splatter(get_viewport(), event.position)
+		pass
 	if active_drawer == "Controls" and event is InputEventKey and not binding_action.is_empty():
 		get_viewport().set_input_as_handled()
 		if event.pressed and not event.echo:
@@ -595,10 +595,8 @@ func build_aim_controls() -> void:
 	reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := picker("Crosshair", CROSSHAIR.STYLES)
 	var color := picker("Crosshair color", CROSSHAIR.RETICLE_COLOR_NAMES)
-	var paint := picker("Paint color", CROSSHAIR.COLOR_NAMES)
 	style.select(aim_option("style", 0, CROSSHAIR.STYLES.size()))
 	color.select(aim_option("color", 3, CROSSHAIR.RETICLE_COLOR_NAMES.size()))
-	paint.select(aim_option("paint", 2, CROSSHAIR.COLOR_NAMES.size()))
 	var size_label := add_label("Crosshair size")
 	var size_slider := HSlider.new()
 	size_slider.min_value = CROSSHAIR.MIN_SIZE
@@ -615,11 +613,10 @@ func build_aim_controls() -> void:
 	var save_aim := func(_value: float):
 		settings.set_value("aim", "style", style.selected)
 		settings.set_value("aim", "color", color.selected)
-		settings.set_value("aim", "paint", paint.selected)
 		settings.set_value("aim", "size", int(size_slider.value))
 		settings.save(CONFIG_FILE)
 		refresh.call()
-	for option in [style, color, paint]:
+	for option in [style, color]:
 		option.item_selected.connect(save_aim)
 	size_slider.value_changed.connect(save_aim)
 	refresh.call()
@@ -635,7 +632,6 @@ func apply_aim_settings() -> void:
 	arena.crosshair_style = aim_option("style", 0, CROSSHAIR.STYLES.size())
 	arena.crosshair_color = CROSSHAIR.RETICLE_COLORS[aim_option("color", 3, CROSSHAIR.RETICLE_COLOR_NAMES.size())]
 	arena.crosshair_size = aim_size()
-	arena.player_paint = CROSSHAIR.COLORS[aim_option("paint", 2, CROSSHAIR.COLOR_NAMES.size())]
 
 func apply_volume(value: float) -> void:
 	AudioServer.set_bus_mute(0, value == 0)
@@ -875,7 +871,7 @@ func rotate_showcase(event: InputEvent) -> void:
 		stage.accept_event()
 
 func show_help() -> void:
-	show_info("How to play", "Click the arena to capture the mouse and start the countdown.\n\nSee Settings → Controls for movement, jump, crouch, door, and menu keys. Walk toward a ladder to climb, use forward and back to move on it, and press jump to let go.\n\nThe default mouse controls are left-click to fire and right-click to aim. Change them under Controls → Mouse / Trackpad, or assign keyboard alternatives in Controls. Your marker reloads automatically when empty. Tag every opponent to win. In team matches, teammates have teal diamonds. Timed matches count hits without elimination.\n\nFor mobile, turn on Mobile controls in Settings and rotate to landscape. Move with the left stick and drag the right side to look. Use either FIRE button. Tap a semi-auto for one shot or hold for three. One press on the compact auto fires the current magazine. DOOR appears when you can open or close a nearby door.\n\nEsc releases the mouse.")
+	show_info("How to play", "Click the arena to capture the mouse and start the countdown.\n\nSee Settings → Controls for movement, jump, crouch, door, and menu keys. Walk toward a ladder to climb, use forward and back to move on it, and press jump to let go.\n\nThe default mouse controls are left-click to fire and right-click to aim. Change them under Controls → Mouse / Trackpad, or assign keyboard alternatives in Controls. Your weapon reloads automatically when empty. Eliminate every opponent to win. In team matches, teammates have blue downward triangles. Timed matches score hits and allow respawns after elimination.\n\nFor mobile, turn on Mobile controls in Settings and rotate to landscape. Move with the left stick and drag the right side to look. Use either FIRE button. Tap a semi-auto for one shot or hold for three. One press on the compact auto fires the current magazine. DOOR appears when you can open or close a nearby door.\n\nEsc releases the mouse.")
 
 func show_info(title: String, body: String) -> void:
 	var dialog := AcceptDialog.new()

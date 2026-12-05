@@ -43,13 +43,14 @@ const SUPPLY_DROPS := preload("res://supply_drops.gd")
 const MAP_LAYOUT := preload("res://map_layout.gd")
 const SPLAT_SECONDS := 4.0
 const PAINT_SPLAT := preload("res://paint_splat.gd")
+const BULLET_IMPACT := preload("res://bullet_impact.gd")
 const LAUNCHER_SPLIT_DISTANCE := 1.0
 const LAUNCHER_SPREAD_RADIUS := 0.34
 const PROJECTILE_VOLLEY_HIT_CAP := 1
 const CROSSHAIR := preload("res://crosshair.gd")
 const SCOPE_VIEW := preload("res://scope_view.gd")
-const PLAYER_PAINT := Color("#278cff")
-const BOT_PAINT := Color("#fa4eaa")
+const PLAYER_PAINT := Color("#a51b20")
+const BOT_PAINT := Color("#a51b20")
 const SHOT_SOUNDS: Array[AudioStream] = [
 	preload("res://assets/opengameart/audio/sks.wav"),
 	preload("res://assets/opengameart/audio/mosin.wav"),
@@ -127,7 +128,8 @@ var marker_view: MARKER_VIEW
 var hud: Label
 var loss_popup: ColorRect
 var return_button: Button
-var hit_circles: Array[Panel] = []
+var health_bar: ProgressBar
+var health_caption: Label
 var empty_hit_style: StyleBoxFlat
 var filled_hit_style: StyleBoxFlat
 var crosshair: CROSSHAIR
@@ -197,7 +199,7 @@ var paintball_mesh: SphereMesh
 var spawn := Vector3(0, 0.1, 35)
 var ammo := 16
 var health := MAX_HEALTH
-var hit_row: HBoxContainer
+var hit_row: VBoxContainer
 var armor_hit_style: StyleBoxFlat
 var supplies: SUPPLY_DROPS
 var objectives: OBJECTIVES
@@ -272,8 +274,8 @@ func _ready() -> void:
 	arena_splats = Node3D.new()
 	add_child(arena_splats)
 	paintball_mesh = SphereMesh.new()
-	paintball_mesh.radius = 0.06
-	paintball_mesh.height = 0.12
+	paintball_mesh.radius = 0.012
+	paintball_mesh.height = 0.024
 	paintball_mesh.radial_segments = 8
 	paintball_mesh.rings = 4
 
@@ -1269,11 +1271,14 @@ func launch_paintball(from: Vector3, to: Vector3, excluded: RID, team: int, mark
 func spawn_projectile(ball: Paintball, from: Vector3, model_scale: float) -> void:
 	ball.mesh = MeshInstance3D.new()
 	ball.mesh.mesh = paintball_mesh
-	ball.mesh.material_override = paint_material(ball.color)
+	ball.mesh.material_override = paint_material(Color("#f4d7a0"))
 	ball.mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ball.mesh.scale = Vector3.ONE * model_scale
+	ball.mesh.scale = Vector3(1.0, 1.0, 6.0) * model_scale
 	add_child(ball.mesh)
 	ball.mesh.global_position = from
+	if not ball.velocity.is_zero_approx():
+		var direction := ball.velocity.normalized()
+		ball.mesh.look_at(from + direction, Vector3.FORWARD if absf(direction.dot(Vector3.UP)) > 0.95 else Vector3.UP)
 	paintballs.append(ball)
 
 func split_launcher_round(ball: Paintball, point: Vector3, contact: Vector3, direction: Vector3) -> void:
@@ -1350,7 +1355,7 @@ func apply_paint_hit(ball: Paintball, hit: Dictionary) -> void:
 			if (not online_coop or online_host) and (ball.burst == null or ball.burst.register(target)):
 				damage_bot(target, ball.source, ball.team)
 	else:
-		add_splat(position_hit, normal, ball.color, 0.15)
+		add_splat(position_hit, normal, ball.color, 0.035)
 	if online_client == null and not timed_match and outcome.is_empty() and remaining_opponents() == 0:
 		if mobile_mode:
 			show_match_result("Arena cleared!")
@@ -1606,10 +1611,10 @@ func add_splat(point: Vector3, normal: Vector3, color: Color, radius: float) -> 
 		var oldest := arena_splats.get_child(0)
 		arena_splats.remove_child(oldest)
 		oldest.queue_free()
-	var mark := PAINT_SPLAT.make(color, radius)
+	var mark := BULLET_IMPACT.make(radius)
 	arena_splats.add_child(mark)
 	PAINT_SPLAT.place(mark, point, normal)
-	get_tree().create_timer(SPLAT_SECONDS).timeout.connect(mark.queue_free)
+	get_tree().create_timer(20.0).timeout.connect(mark.queue_free)
 
 func update_countdown() -> void:
 	crosshair.visible = countdown_left <= 0.0
@@ -1711,61 +1716,61 @@ func return_from_loss() -> void:
 		menu_requested.emit()
 
 func create_hit_counter(overlay: CanvasLayer) -> void:
-	hit_row = HBoxContainer.new()
+	hit_row = VBoxContainer.new()
 	hit_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hit_row.add_theme_constant_override("separation", 8)
+	hit_row.add_theme_constant_override("separation", 3)
 	overlay.add_child(hit_row)
 	hit_row.anchor_left = 0.5
 	hit_row.anchor_right = 0.5
 	hit_row.offset_top = 18
+	health_caption = Label.new()
+	health_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	health_caption.add_theme_font_size_override("font_size", 16)
+	health_caption.add_theme_color_override("font_outline_color", Color.BLACK)
+	health_caption.add_theme_constant_override("outline_size", 4)
+	hit_row.add_child(health_caption)
+	health_bar = ProgressBar.new()
+	health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	health_bar.show_percentage = false
+	health_bar.max_value = 100
+	health_bar.custom_minimum_size.y = 16
 	empty_hit_style = StyleBoxFlat.new()
 	empty_hit_style.bg_color = Color("#263147")
-	empty_hit_style.border_color = Color("#e8dbff")
+	empty_hit_style.border_color = Color("#d8e0e7")
 	empty_hit_style.set_border_width_all(2)
-	empty_hit_style.set_corner_radius_all(11)
-	filled_hit_style = empty_hit_style.duplicate()
-	filled_hit_style.bg_color = Color("#a34df5")
-	armor_hit_style = empty_hit_style.duplicate()
-	armor_hit_style.bg_color = Color("#3a95f5")
-	armor_hit_style.border_color = Color("#a8d8ff")
+	empty_hit_style.set_corner_radius_all(5)
+	filled_hit_style = StyleBoxFlat.new()
+	filled_hit_style.bg_color = Color("#35c66d")
+	filled_hit_style.set_corner_radius_all(5)
+	health_bar.add_theme_stylebox_override("background", empty_hit_style)
+	health_bar.add_theme_stylebox_override("fill", filled_hit_style)
+	hit_row.add_child(health_bar)
+	get_viewport().size_changed.connect(update_hit_counter)
 
 func update_hit_counter() -> void:
-	var capacity := hit_limit(player)
+	if not is_instance_valid(health_bar) or not is_instance_valid(player):
+		return
+	var capacity := maxi(1, hit_limit(player))
 	var armor := int(player.get_meta("armor_hits", 0))
-	var slots := capacity + armor
-	while hit_circles.size() > slots:
-		var circle: Panel = hit_circles.pop_back()
-		hit_row.remove_child(circle)
-		circle.queue_free()
-	while hit_circles.size() < slots:
-		var circle := Panel.new()
-		circle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hit_row.add_child(circle)
-		hit_circles.append(circle)
-	var available := maxf(108.0, minf(360.0, get_viewport().get_visible_rect().size.x * 0.42))
-	var gap := 8 if slots <= 8 else 3
-	var circle_size := clampf((available - (slots - 1) * gap) / slots, 6.0, 22.0)
-	var width := slots * circle_size + (slots - 1) * gap
-	hit_row.add_theme_constant_override("separation", gap)
+	var percent := clampf(float(health) / capacity * 100.0, 0.0, 100.0)
+	health_bar.value = percent
+	filled_hit_style.bg_color = Color("#35c66d") if percent > 50.0 else (Color("#e6b43a") if percent > 25.0 else Color("#e23c42"))
+	health_caption.text = "HEALTH %d%%" % roundi(percent)
+	if armor > 0:
+		health_caption.text += "  |  ARMOR %d" % armor
+	var width := clampf(get_viewport().get_visible_rect().size.x * 0.32, 125.0, 300.0)
 	hit_row.offset_left = -width / 2.0
 	hit_row.offset_right = width / 2.0
-	hit_row.offset_bottom = 18 + circle_size
-	var hits := capacity - health
-	for index in slots:
-		var circle: Panel = hit_circles[index]
-		circle.custom_minimum_size = Vector2.ONE * circle_size
-		var style := armor_hit_style if index >= capacity else (filled_hit_style if index < hits else empty_hit_style)
-		circle.add_theme_stylebox_override("panel", style)
 
 func update_hud() -> void:
 	var message := "" if loss_popup.visible else outcome
 	if not mobile_mode and outcome.is_empty() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		message = "Click the arena to start the countdown." if countdown_left > 0.0 and online_client == null else "Click the arena to capture the mouse."
 	if online_coop and health <= 0 and outcome.is_empty():
-		message = "Tagged out · Your teammate is still playing"
+		message = "Eliminated · Your teammate is still playing"
 	if online_coop and coop_round_result != 0 and outcome.is_empty():
 		message = ("Round won" if coop_round_result == 1 else "Round lost") + " · Next round shortly"
-	var status := "%s  ·  " % MARKERS.NAMES[marker_id] + ("Reloading" if reload > 0 else "%d / %d paintballs" % [ammo, magazine_size()])
+	var status := "%s  ·  " % MARKERS.NAMES[marker_id] + ("Reloading" if reload > 0 else "%d / %d rounds" % [ammo, magazine_size()])
 	if player.get_meta("rapid_fire", false):
 		status += "   |   Rapid fire ×2"
 	var cloak := ceili(float(player.get_meta("cloak_seconds", 0.0)))
