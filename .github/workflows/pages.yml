@@ -70,6 +70,46 @@ jobs:
             encoded=$(printf %s "$TEST_FIREBASE_CONFIG" | base64 -w0)
             sed -i "s|<head>|<head><meta name=\"field-day-test-firebase\" content=\"$encoded\">|" "$site/index.html"
           fi
+          # Recover once from a cached loader referencing an unavailable game package.
+          cat > "$RUNNER_TEMP/loader-recovery.js" <<'JS'
+          (() => {
+            const recover = async () => {
+              const notice = document.getElementById('status-notice');
+              if (!notice || !/failed loading file.*index\.(pck|wasm)/i.test(notice.textContent)) return;
+              if (document.getElementById('field-day-retry')) return;
+              const url = new URL(location.href);
+              const retry = url.searchParams.get('retry');
+              try {
+                const manifest = await fetch(new URL('version.json', location.href), {cache:'no-store'});
+                if (manifest.ok) {
+                  const {build} = await manifest.json();
+                  if (/^build-[a-f0-9]{12}$/.test(build) && retry !== build) {
+                    url.searchParams.set('v', build);
+                    url.searchParams.set('retry', build);
+                    location.replace(url.href);
+                    return;
+                  }
+                }
+              } catch {}
+              const button = document.createElement('button');
+              button.id = 'field-day-retry';
+              button.textContent = 'Retry game download';
+              button.style.cssText = 'display:block;margin:12px auto;padding:10px 20px;cursor:pointer';
+              button.onclick = () => { url.searchParams.delete('retry'); url.searchParams.set('v', Date.now()); location.replace(url.href); };
+              notice.appendChild(button);
+            };
+            document.addEventListener('DOMContentLoaded', () => {
+              const notice = document.getElementById('status-notice');
+              if (notice) new MutationObserver(recover).observe(notice,{childList:true,subtree:true,characterData:true});
+              recover();
+            });
+          })();
+          JS
+          python3 - "$site/index.html" "$RUNNER_TEMP/loader-recovery.js" <<'PY'
+          import pathlib,sys
+          page, script = map(pathlib.Path,sys.argv[1:])
+          page.write_text(page.read_text().replace('</head>','<meta http-equiv="Cache-Control" content="no-cache"><script>'+script.read_text()+'</script></head>',1))
+          PY
           cat > "$site/404.html" <<EOF
           <!doctype html>
           <html lang="en">
@@ -102,3 +142,11 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify published package files
+        shell: bash
+        run: |
+          root="${{ steps.deployment.outputs.page_url }}"
+          build="build-${GITHUB_SHA:0:12}"
+          for asset in index.js index.wasm index.pck; do
+            curl -fIL --retry 8 --retry-all-errors --retry-delay 5 "${root%/}/$build/$asset" >/dev/null
+          done
