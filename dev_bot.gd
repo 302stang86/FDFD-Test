@@ -119,15 +119,26 @@ func import_glb(bytes: PackedByteArray, persist: bool = true) -> String:
 
 static func enable_hair_vertex_colors(model: Node) -> void:
 	# The runtime glTF importer retains COLOR_0 but does not enable it on these materials.
-	for child in model.find_children("Hair*", "MeshInstance3D", true, false):
+	# Hair always uses it. Clothing and beards use it only when the editor painted the colour into the
+	# vertices (ombre fades, camo): those materials are exported plain white, so a white base colour marks them.
+	for child in model.find_children("*", "MeshInstance3D", true, false):
 		var mesh := child as MeshInstance3D
 		if mesh.mesh == null:
+			continue
+		var node_name := String(mesh.name)
+		var is_hair := node_name.begins_with("Hair")
+		var is_painted := node_name.begins_with("Top") or node_name.begins_with("Bottom") or node_name.begins_with("Beard")
+		if not is_hair and not is_painted:
 			continue
 		for surface in mesh.mesh.get_surface_count():
 			var colors = mesh.mesh.surface_get_arrays(surface)[Mesh.ARRAY_COLOR]
 			var source := mesh.get_active_material(surface) as BaseMaterial3D
 			if source == null or colors == null or colors.is_empty():
 				continue
+			if not is_hair:
+				var c := source.albedo_color
+				if c.r < 0.97 or c.g < 0.97 or c.b < 0.97:
+					continue
 			var material := source.duplicate() as BaseMaterial3D
 			material.vertex_color_use_as_albedo = true
 			material.vertex_color_is_srgb = false
