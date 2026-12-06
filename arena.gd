@@ -537,7 +537,7 @@ func clear_spawn_points(deterministic := false) -> Array[Vector3]:
 	clearance.size = Vector3(1.7, 1.65, 1.7)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = clearance
-	query.collision_mask = 1 | PONDS.WALK_BARRIER
+	query.collision_mask = 1 | PONDS.WALK_BARRIER | MAP_LAYOUT.PARTS.WINDOW_BARRIER | DESTRUCT.GLASS_LAYER
 	var excluded: Array[RID] = [player.get_rid()]
 	for bot in bots:
 		excluded.append(bot.get_rid())
@@ -1572,6 +1572,15 @@ func hurt_player(from_fall := false) -> void:
 
 
 func build_respawn_pool(candidates: Array[Vector3]) -> Array[Vector3]:
+	# Closest-point projection can map multiple samples to the same nav location.
+	var unique: Array[Vector3] = []
+	var seen := {}
+	for point in candidates:
+		var key := Vector3i(roundi(point.x * 100), roundi(point.y * 100), roundi(point.z * 100))
+		if not seen.has(key):
+			seen[key] = true
+			unique.append(point)
+	candidates = unique
 	if candidates.size() <= RESPAWN_POINT_COUNT:
 		return candidates.duplicate()
 
@@ -1602,7 +1611,7 @@ func distant_respawn_point(include_player: bool) -> Vector3:
 	clearance.size = Vector3(1.7, 1.65, 1.7)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = clearance
-	query.collision_mask = 1 | PONDS.WALK_BARRIER
+	query.collision_mask = 1 | PONDS.WALK_BARRIER | MAP_LAYOUT.PARTS.WINDOW_BARRIER | DESTRUCT.GLASS_LAYER
 	var space := get_world_3d().direct_space_state
 	for point in respawn_candidates:
 		query.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP * 0.90)

@@ -54,6 +54,9 @@ jobs:
           if grep -Eq "SCRIPT ERROR|Failed to load script" "$RUNNER_TEMP/editor.log"; then exit 1; fi
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_roster.gd"
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_test_terrain.gd"
+          timeout 90 "$RUNNER_TEMP/godot" --headless --fixed-fps 60 --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_gameplay.gd" 2>&1 | tee "$RUNNER_TEMP/gameplay.log"
+          grep -Fq "GAMEPLAY_REGRESSION_OK" "$RUNNER_TEMP/gameplay.log"
+          if grep -Eq "SCRIPT ERROR|Failed to load script" "$RUNNER_TEMP/gameplay.log"; then exit 1; fi
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --export-release Web "$export_dir/index.html"
           test -s "$export_dir/index.html"
           test -s "$export_dir/index.wasm"
