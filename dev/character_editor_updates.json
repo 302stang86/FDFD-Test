@@ -142,5 +142,13 @@
   [
     "  add(body,H_('Body presets'));",
     "  add(body,H_('Body presets'));\n  const lab=mkEl('a','btn','Open CC0 Base Character Lab ↗');\n  lab.href='https://302stang86.github.io/FDFD-Test/dev/base_characters/';lab.target='_blank';lab.rel='noopener noreferrer';\n  body.appendChild(lab);\n  body.appendChild(mkEl('div','sub','Experimental male/female rig inspection. Existing wardrobe and roster remain on the compatible Field Day rig.'));"
+  ],
+  [
+    "['outfits','Outfits']",
+    "['npc','NPC']"
+  ],
+  [
+    "if (wardrobeSection === 'outfits') { wardrobeOutfits(body); return; }",
+    "if (wardrobeSection === 'npc') { const frame=mkEl('iframe'); frame.title='Civilian NPC editor'; frame.src='https://302stang86.github.io/FDFD-Test/dev/npc/'; frame.style.cssText='width:100%;height:900px;border:0;flex-shrink:0'; body.appendChild(frame); return; }"
   ]
 ]

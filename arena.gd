@@ -32,6 +32,7 @@ const URBAN_MAP := 2
 const URBAN_BORDER := preload("res://urban_border.gd")
 const ARENA_EDGE := ARENA_SIZE / 2.0
 const ROSTER := preload("res://character_roster.gd")
+const CROWD := preload("res://crowd.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const BOT_AI := preload("res://bot_ai.gd")
 const BOT_MODEL := preload("res://bot_model.gd")
@@ -161,6 +162,7 @@ var respawn_number: Label
 var countdown_left := COUNTDOWN_DURATION
 var go_left := 0.0
 var bots: Array[CharacterBody3D] = []
+var crowd: CROWD
 var online_client: JavaScriptObject
 var online_host := false
 var online_coop := false
@@ -379,6 +381,7 @@ func _ready() -> void:
 	add_child(supplies)
 	objectives = OBJECTIVES.new(self)
 	bot_ai = BOT_AI.new(self, difficulty)
+	crowd = CROWD.new(self)
 	if online_client == null or map_id > URBAN_MAP:
 		bot_ai.bake_map()
 		var navigation_map := bot_ai.nav_region.get_navigation_map()
@@ -670,6 +673,7 @@ func start_match() -> void:
 		if player.has_meta(effect):
 			player.remove_meta(effect)
 	supplies.reset()
+	crowd.reset()
 	objectives.reset()
 	health = base_hit_limit()
 	time_left = FLAG_MODE_SECONDS if rule_mode >= 2 else TIMED_SECONDS
@@ -1369,6 +1373,8 @@ func launch_paintball(from: Vector3, to: Vector3, excluded: RID, team: int, mark
 	ball.color = paint if paint.a > 0.0 else (PLAYER_PAINT if team == 0 else BOT_PAINT)
 	ball.velocity = from.direction_to(to) * float(PROJECTILE_SPEEDS[marker])
 	bot_ai.heard(team, from, MARKERS.HEARING[marker])
+	if crowd != null:
+		crowd.heard(from,MARKERS.HEARING[marker])
 	if marker == MARKERS.PUMP:
 		var volley := LauncherBurst.new()
 		var direction := ball.velocity.normalized()
@@ -1483,6 +1489,8 @@ func apply_paint_hit(ball: Paintball, hit: Dictionary) -> void:
 			damage_source = ball.source
 			damage_left = 1.4
 			hurt_player()
+	elif target.has_meta("civilian") and crowd != null:
+		crowd.tag(target as CharacterBody3D, position_hit, normal, ball.color, ball.source)
 	elif target is CharacterBody3D:
 		if target == opponent:
 			if not online_coop or ball.team == 1:

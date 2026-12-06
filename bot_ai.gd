@@ -310,6 +310,8 @@ func update(delta: float) -> void:
 		step_timer = 0.35
 	for bot in states:
 		tick_bot(bot, states[bot], delta)
+	if arena.crowd != null:
+		arena.crowd.update(delta)
 	survey_drop(2)
 
 func tick_bot(bot: CharacterBody3D, state: BotState, delta: float) -> void:

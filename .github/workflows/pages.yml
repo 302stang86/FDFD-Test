@@ -42,6 +42,9 @@ jobs:
           site="$RUNNER_TEMP/site"
           export_dir="$site/$build"
           mkdir -p "$export_dir"
+          mkdir -p "$site/dev/npc" "$site/dev/npc_models"
+          cp dev/npc/index.html "$site/dev/npc/"
+          cp assets/models/upgrades/civilians/*.glb "$site/dev/npc_models/"
           mkdir -p "$site/dev/base_characters"
           cp dev/base_characters/{index.html,male.gltf,female.gltf,LICENSE.txt,clips.json} "$site/dev/base_characters/"
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --editor --import 2>&1 | tee "$RUNNER_TEMP/import.log"
@@ -56,6 +59,9 @@ jobs:
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_test_terrain.gd"
           timeout 90 "$RUNNER_TEMP/godot" --headless --fixed-fps 60 --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_gameplay.gd" 2>&1 | tee "$RUNNER_TEMP/gameplay.log"
           grep -Fq "GAMEPLAY_REGRESSION_OK" "$RUNNER_TEMP/gameplay.log"
+          timeout 90 "$RUNNER_TEMP/godot" --headless --fixed-fps 60 --path "$GITHUB_WORKSPACE" --script "$GITHUB_WORKSPACE/.github/scripts/validate_npc_profiles.gd" 2>&1 | tee "$RUNNER_TEMP/npc.log"
+          grep -Fq "NPC_PROFILES_OK" "$RUNNER_TEMP/npc.log"
+          if grep -Eq "SCRIPT ERROR|Failed to load script" "$RUNNER_TEMP/npc.log"; then exit 1; fi
           if grep -Eq "SCRIPT ERROR|Failed to load script" "$RUNNER_TEMP/gameplay.log"; then exit 1; fi
           "$RUNNER_TEMP/godot" --headless --path "$GITHUB_WORKSPACE" --export-release Web "$export_dir/index.html"
           test -s "$export_dir/index.html"

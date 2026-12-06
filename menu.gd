@@ -39,6 +39,8 @@ var signed_in_email := ""
 var dev_bot: DEV_BOT
 var dev_bot_status := ""
 var dev_save_callback: JavaScriptObject
+var npc_save_callback: JavaScriptObject
+const NPC_PROFILES := preload("res://npc_profiles.gd")
 var frame: VBoxContainer
 var mobile_device := false
 var outfits: OptionButton
@@ -1338,6 +1340,19 @@ func save_web_test_bot(args: Array) -> void:
 		dev_bot_status = ""
 	request.result = error
 
+func save_web_npc_profiles(args: Array) -> void:
+	if args.size() != 1 or not args[0] is JavaScriptObject:
+		return
+	var request: JavaScriptObject = args[0]
+	if not can_use_dev():
+		request.result = "DEV access required."
+		return
+	var data := String(request.data)
+	if data.length() > 65536:
+		request.result = "NPC profile data too large."
+		return
+	request.result = NPC_PROFILES.save_profiles(JSON.parse_string(data))
+
 func open_character_editor() -> void:
 	if not can_use_dev():
 		return
@@ -1360,6 +1375,9 @@ func open_character_editor() -> void:
 		dev_save_callback = JavaScriptBridge.create_callback(save_web_test_bot)
 		var window := JavaScriptBridge.get_interface("window")
 		window.fdfdSaveTestBot = dev_save_callback
+		npc_save_callback = JavaScriptBridge.create_callback(save_web_npc_profiles)
+		window.fdfdSaveNpcProfiles = npc_save_callback
+		window.fdfdNpcProfiles = JSON.stringify(NPC_PROFILES.load_profiles())
 		JavaScriptBridge.eval("""
 			((html) => {
 				const dialog = document.createElement('dialog');
@@ -1378,6 +1396,11 @@ func open_character_editor() -> void:
 					return request.result;
 				};
 				delete window.fdfdSaveTestBot;
+				const saveNpcProfiles = window.fdfdSaveNpcProfiles;
+				frame.fdfdNpcProfiles = window.fdfdNpcProfiles;
+				frame.fdfdSaveNpcProfiles = data => { const request = {data, result:null}; saveNpcProfiles(request); if (!request.result) frame.fdfdNpcProfiles = data; return request.result; };
+				delete window.fdfdSaveNpcProfiles;
+				delete window.fdfdNpcProfiles;
 				frame.style.cssText = 'flex:1;width:100%;min-height:0;border:0;';
 				if (document.querySelector('meta[name="field-day-roster-publisher"]')?.content &&
 						window.fieldDayRooms?.read &&
