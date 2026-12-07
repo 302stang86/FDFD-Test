@@ -319,6 +319,11 @@ const DEFAULTS = {
   skinPore: 1, skinFreckle: 0, skinMole: 0.25, skinSSS: 1, skinRuddy: 0.3, hair: 'short', hairColor: '#4a3322', hairBlend: 'off', hairRoot: '#1f1209', hairTip: '#a67b45', hairHi: '#dcb888', hairRootLen: 0.25, hairTipStart: 0.65, hairHiPow: 0.4, hairLen: 1, hairVol: 1, hairline: 0, hairSeed: 3, beard: 'none', beardColor: '#3a2a20', browThick: 1, lashes: 1, topColor2: '#f2f2f2', bottomColor2: '#f2f2f2', armor: 'none', armorColor: '#3b4030', armorColor2: '#2a2d22', armorPattern: 'solid', topFabric: 'plain', bottomFabric: 'twill', armorFabric: 'ripstop', clothWear: 0.35, patchSrc: 'none', patchPos: 'chestL', patchSize: 8, patchText: 'FDEC',
   glasses: 'none', glassColor: '#222831',
   top: 'none', topColor: '#2fd8f5', topPattern: 'solid',
+  topUnder: 'tee', topUnderColor: '#34383c', topOpening: 'closed', topClosure: 'auto',
+  topCollar: 'auto', topCollarColor: '#34383c', topCollarTint: false, topCollarHeight: 1, topCollarThickness: 1,
+  topOuterPocket: 'auto', topPocketStyle: 'flap', topPocketColor: '#34383c', topPocketTint: false,
+  topPocketWidth: 1, topPocketHeight: 1, topPocketX: 0, topPocketY: 0, topPocketSide: 'both',
+  topHemTint: false, topHemColor: '#34383c', topReflectColor: '#e8e663',
   bottom: 'none', bottomColor: '#2a3166', bottomPattern: 'solid',
   topSplit: 'none', topColorB: '#f5f7ff', topZip: 'none', topPocket: 'none', zipColor: '#b8bcc4', bottomPockets: 'none', bottomZip: 'none', bottomStripe: 'none', stripeColor: '#f5f7ff', trimColor: '#d9b43a', gfxSrc: 'none', gfxPos: 'chestC', gfxSize: 16, gfxText: 'FDEC', gfxColor: '#ffd23f', gfxColor2: '#17141c', clothDirt: 0, clothAge: 0, lensColor: '#ffb347', shoes: 'none', shoeColor: '#ff7a2f', soleColor: '#f4f1de', laceColor: '#f5f7ff', gloves: 'none', gloveColor: '#2a2f3a',
   kitPadKnees: false, kitPadElbows: false, kitPadColor: '#343844', kitPodBelt: false, kitChest: false, kitScale: 1, kitMatchPattern: false, kitMaskFit: 1, kitLens: 'amber',
@@ -1527,10 +1532,19 @@ function buildClothMH(S, res) {
       if (per.length > 6) addSkinned(tubeG(per, 0.0013 * H, true), name + 'Stitch', trimSpec(stitchCk)); }
   };
   /* ---- tops ---- */
+  const outerTop = ['vest','coat','workcoat','turnout','coverall'].includes(S.top);
+  const opening = outerTop ? (S.topOpening || 'closed') : 'closed';
+  const collarType = S.topCollar === 'auto' || !S.topCollar ? ({vest:'stand',coat:'lapel',workcoat:'fold',turnout:'stand',coverall:'fold'}[S.top] || 'none') : S.topCollar;
+  const collarScale = clamp(Number(S.topCollarHeight) || 1, .65, 1.45);
+  const collarThick = clamp(Number(S.topCollarThickness) || 1, .65, 1.55);
+  const closure = S.topClosure && S.topClosure !== 'auto' ? S.topClosure : S.topZip !== 'none' ? 'zip' : S.top === 'coat' ? 'buttons' : 'zip';
   const T = { tube: { sl: -1, hem: 0.60, o: 0.006 }, jersey: { sl: 0.98, hem: 0.545, o: 0.013, neck: 0.16 }, workcoat: { sl: 0.98, hem: 0.51, o: 0.017, neck: 0.34 }, turnout: { sl: 0.995, hem: 0.43, o: 0.023, neck: 0.52 }, coverall: { sl: 0.98, hem: 0.54, o: 0.010, neck: 0.21 }, tee: { sl: 0.42, hem: 0.555, o: 0.0075 }, long: { sl: 0.98, hem: 0.555, o: 0.0075 }, tank: { sl: -1, hem: 0.555, o: 0.006 }, vest: { sl: -1, hem: 0.54, o: 0.01 }, coat: { sl: 0.98, hem: 0.43, o: 0.015 }, crop: { sl: 0.42, hem: 0.625, o: 0.0075 }, tunic: { sl: 0.42, hem: 0.46, o: 0.008 }, turtle: { sl: 0.98, hem: 0.555, o: 0.008, neck: 0.85 }, sweater: { sl: 0.98, hem: 0.545, o: 0.014, neck: 0.3 }, hoodie: { sl: 0.98, hem: 0.52, o: 0.014, neck: 0.5, hood: 1 }, croptank: { sl: -1, hem: 0.62, o: 0.006 } }[S.top];
+  if(T && ['coat','turnout','tunic'].includes(S.top)) { T.hem=Math.max(T.hem,.51); }
+  if (T && outerTop) { T.o = Math.max(T.o, S.top === 'turnout' ? .029 : .020); }
   if (T) {
     const hem = Y(T.hem);
-    const topF = v => { const b = dom(v), x = Math.abs(P[v * 3]), y = P[v * 3 + 1], side = P[v * 3] > 0 ? 1 : -1;
+    const gapAt = y => opening === 'open' ? Y(.028 + .023 * cl01((y-hem)/Math.max(.01,J3y-hem))) : opening === 'partial' ? Y(.045) * cl01((y-Y(.65))/Math.max(.01,J3y-Y(.65))) : 0;
+    const topFBase = v => { const b = dom(v), x = Math.abs(P[v * 3]), y = P[v * 3 + 1], side = P[v * 3] > 0 ? 1 : -1;
       if (S.top === 'tube') return torsoBone(b) ? Math.min(y - hem, J6y - 0.049 * H - y) : OUT;
       if (T.neck && b === 3) return J3y + (J[4].y - J3y) * T.neck - y;
       if (b === 3 || b === 4 || LEG.has(b) || HAND.has(b)) return OUT;
@@ -1542,9 +1556,54 @@ function buildClothMH(S, res) {
       if (b === 5 || b === 9) return y - hem;
       if (b === 6 || b === 10 || b === 7 || b === 11) return Math.min((T.sl - armT(v)) * armLen(side), y - hem + 0.2);
       return y - hem; };
+    const topF = v => {
+      const base=topFBase(v);
+      if (!outerTop || opening === 'closed' || !(torsoBone(dom(v))||dom(v)===3)) return base;
+      const y=P[v*3+1],z=P[v*3+2];
+      if(z < J2z) return base;
+      return Math.min(base, Math.abs(P[v*3])-gapAt(y));
+    };
+    if(outerTop && S.topUnder !== 'none') {
+      shellF('TopUnderShirt','topUnderColor',v=>{
+        const b=dom(v),y=P[v*3+1],x=Math.abs(P[v*3]);
+        if(torsoBone(b)) return Math.min(y-Y(.553),neckF(v,S.topUnder==='tank'?.083:.037));
+        if(b===5||b===9) return S.topUnder==='tank'?OUT:y-Y(.553);
+        if(S.topUnder==='tee'&&(b===6||b===10)) return (.30-armT(v))*armLen(P[v*3]>0?1:-1);
+        return OUT;
+      },.0065,{fab:'plain'});
+    }
     const yU = J6y - 0.05 * H, zfun = { raglan: v => { const x = Math.abs(P[v * 3]), t = cl01((J3y - P[v * 3 + 1]) / (J3y - yU)); return x - (0.065 * H + (J6x * 0.95 - 0.065 * H) * t); }, yoke: v => P[v * 3 + 1] - Y(0.69), hoop: v => 0.024 * H - Math.abs(P[v * 3 + 1] - Y(0.64)), band: v => hem + 0.055 * H - P[v * 3 + 1] }[S.topSplit], tspec = { pk: 'topPattern', ck2: 'topColor2', fk: 'topFabric' };
     if (!zfun) shellF('Top', 'topColor', topF, T.o, tspec);
     else { shellF('Top', 'topColor', v => Math.min(topF(v), -zfun(v)), T.o, tspec); shellF('TopB', 'topColorB', v => Math.min(topF(v), zfun(v)), T.o, tspec); }
+    if(S.top!=='hoodie'){
+      const rib = ['sweater','turtle'].includes(S.top);
+      const hc=S.topHemTint?'topHemColor':'topColor', band=Y(rib?.022:.011);
+      const trim={fab:rib?'knit':'plain',sh:.76};
+      const hemF=v=>Math.min(topF(v),hem+band-P[v*3+1]);
+      shellF('TopHem',hc,hemF,T.o+.0018,trim);
+      for(const [i,line] of [hem+band*.35,hem+band*.78].entries())
+        shellF('TopHemStitch'+i,hc,v=>Math.min(hemF(v),Y(.0012)-Math.abs(P[v*3+1]-line)),T.o+.0027,{tex:false,sh:1.18});
+      if(T.sl>=0) shellF('TopSleeveHem',hc,v=>{
+        const b=dom(v);if(![6,7,10,11].includes(b))return OUT;
+        return Math.min(topF(v),Y(rib?.022:.011)-Math.abs((T.sl-armT(v))*armLen(P[v*3]>0?1:-1)));
+      },T.o+.0018,trim);
+      else if(S.top==='tube') shellF('TopUpperHem',hc,v=>Math.min(topF(v),Y(.011)-Math.abs(P[v*3+1]-(J6y-Y(.056)))),T.o+.0018,trim);
+      if(S.top==='turnout') for(const [i,y] of [Y(.51),Y(.65)].entries())
+        shellF('TurnoutReflective'+i,'topReflectColor',v=>Math.min(topF(v),Y(.009)-Math.abs(P[v*3+1]-y)),T.o+.002,{tex:false});
+    }
+    if(S.top==='turtle'||(outerTop&&collarType!=='none')){
+      const turtle=S.top==='turtle', ck=turtle?(S.topCollarTint?'topCollarColor':'topColor'):(S.topCollarTint?'topCollarColor':'topColor');
+      const base=J3y-Y(.012), high=J3y+(J[4].y-J3y)*(turtle?.78:collarType==='stand'?.58:.23)*collarScale;
+      const slit=v=>outerTop&&P[v*3+2]>J[3].z?Math.abs(P[v*3])-Y(opening==='open'?.028:.009):9;
+      const bandF=v=>dom(v)===3?Math.min(P[v*3+1]-base,high-P[v*3+1],slit(v)):OUT;
+      shellF('TopCollar',ck,bandF,T.o+.007*collarThick,{fab:turtle?'knit':'plain',sh:.9});
+      if(turtle) shellF('TopCollarFold',ck,v=>Math.min(bandF(v),P[v*3+1]-(base+(high-base)*.46)),T.o+.015*collarThick,{fab:'knit',sh:.84});
+      else if(collarType==='fold'||collarType==='lapel') for(const side of [-1,1]){
+        const w=Y(collarType==='lapel'?.064:.046)*collarScale,l=Y(collarType==='lapel'?.105:.049)*collarScale;
+        const pf=(u,v)=>{const x=side*(Y(.018)+u*w*(1-.42*v)),y=J3y-v*l+u*Y(.006),z=zSurf(x,y,true,frontSet);return z===null?null:[x,y,z+T.o*k+Y(.006)*collarThick]};
+        patchOn(pf,5,7,'TopFoldedCollar',{ck,fab:'plain',sh:.88},null,[0,0,1]);
+      }
+    }
   }
   if (T && T.hood) { const g = new THREE.SphereGeometry(1, 24, 14); g.scale(0.05 * H, 0.04 * H, 0.026 * H); g.translate(0, J3y + 0.002 * H, J[3].z - 0.042 * H); rigidB(g, 'Hood', { kind: 'cloth', ck: 'topColor', pk: 'topPattern', ck2: 'topColor2', fk: 'topFabric', sh: 0.8, double: true }, 2); }
   /* ---- bottoms ---- */
@@ -1632,7 +1691,41 @@ function buildClothMH(S, res) {
   }
   /* ---- shoes ---- */
   /* ---- clothing details: top zipper / pockets, bottom pockets / zippers / side stripes ---- */
-  if (T && S.topZip && S.topZip !== 'none') {
+  if (T && outerTop) {
+    const panels=parts.filter(p=>p.name==='Top'||p.name==='TopB').map(p=>new THREE.Mesh(p.geo,new THREE.MeshBasicMaterial({side:THREE.DoubleSide})));
+    const ray=new THREE.Raycaster(), origin=new THREE.Vector3(0,0,H), direction=new THREE.Vector3(0,0,-1);
+    const surface=(x,y)=>{origin.set(x,y,H);ray.set(origin,direction);const hit=ray.intersectObjects(panels,false)[0];return hit&&hit.point.z>=J2z?hit.point.z:null;};
+    const hem=Y(T.hem), top=J3y-Y(.026), gap=y=>opening==='open'?Y(.028+.023*cl01((y-hem)/Math.max(.01,J3y-hem))):opening==='partial'?Y(.045)*cl01((y-Y(.65))/Math.max(.01,J3y-Y(.65))):0;
+    const line=(xfn,y0,y1)=>{const pts=[];for(let y=y0;y>y1;y-=Y(.009)){const x=xfn(y),z=surface(x,y);if(z!==null)pts.push([x,y,z+Y(.003)]);}return pts;};
+    if(closure==='zip') for(const side of [-1,1]){
+      const pts=line(y=>side*(gap(y)+Y(.0038)),top,S.topClosure==='auto'&&S.topZip==='half'&&opening==='closed'?Math.max(hem+Y(.007),top-Y(.13)):hem+Y(.007));
+      if(pts.length>2){addSkinned(tubeG(pts,Y(.0017),false),'OuterZipTape',trimSpec('zipColor')); const pull=new THREE.BoxGeometry(Y(.008),Y(.018),Y(.006));pull.translate(...pts[Math.floor(pts.length*(opening==='partial'?.43:opening==='open'?.9:0))]);addSkinned(pull,'OuterZipPull',trimSpec('zipColor'));}
+    }
+    if(closure==='buttons'||closure==='snaps') for(let y=top-Y(.025);y>hem+Y(.022);y-=Y(.045)){
+      const x=gap(y)+Y(.008),z=surface(x,y);if(z===null)continue;
+      const bt=new THREE.CylinderGeometry(Y(closure==='snaps'?.0045:.006),Y(closure==='snaps'?.0045:.006),Y(.0025),12);bt.rotateX(Math.PI/2);bt.translate(x,y,z+Y(.004));addSkinned(bt,'OuterFastener',trimSpec('zipColor'));
+    }
+    if(S.top==='turnout'&&opening==='closed'&&closure!=='none'){
+      patchOn((u,v)=>{const x=Y(.018)*(u-.5),y=hem+Y(.009)+v*(top-hem-Y(.009)),z=surface(x,y);return z===null?null:[x,y,z+Y(.006)]},4,18,'TurnoutStormFlap',{ck:'topColor',fab:'plain',sh:.84},'trimColor',[0,0,1]);
+    }
+    const pk=S.topOuterPocket==='auto'||!S.topOuterPocket?(S.topPocket!=='none'?S.topPocket:'chest'):S.topOuterPocket;
+    const sp={ck:S.topPocketTint?'topPocketColor':'topColor',fk:'topFabric',sh:.92}, px=clamp(Number(S.topPocketX)||0,-.025,.025)*H,py=clamp(Number(S.topPocketY)||0,-.06,.06)*H;
+    const w=Y(.047)*clamp(Number(S.topPocketWidth)||1,.65,1.35),h=Y(.048)*clamp(Number(S.topPocketHeight)||1,.65,1.4);
+    const pockets=(cy,label)=>{for(const side of S.topPocketSide==='left'?[-1]:S.topPocketSide==='right'?[1]:[-1,1]){
+      const lower=label==='OuterLowerPocket',cx=side*(Y(lower?.057:.068)+px), yy=clamp(cy+py,hem+h*.6,top-h*.6);
+      let pw=w,ph=h;
+      // Fit the footprint to the actual panel on narrow body morphs or open fronts.
+      for(let pass=0;pass<6;pass++){let ok=true;for(const u of [-.5,0,.5])for(const v of [-.5,0,.5])if(surface(cx+u*pw,yy+v*ph)===null)ok=false;if(ok)break;pw*=.86;ph*=.91;}
+      const patch=(u,v,extra=0)=>{const x=cx+(u-.5)*pw,y=yy+(v-.5)*ph,z=surface(x,y);return z===null?null:[x,y,z+Y(.004)+extra]};
+      patchOn((u,v)=>patch(u,v,S.topPocketStyle==='cargo'?Y(.004)*Math.sin(Math.PI*u)*Math.sin(Math.PI*v):0),6,6,label,sp,'trimColor',[0,0,1]);
+      if(S.topPocketStyle==='flap'||S.topPocketStyle==='cargo')patchOn((u,v)=>patch(u,.75+v*.25,Y(.003)),6,3,label+'Flap',{...sp,sh:.76},'trimColor',[0,0,1]);
+      if(S.topPocketStyle==='zip'){const a=patch(.12,.86,Y(.003)),b=patch(.88,.86,Y(.003));if(a&&b)addSkinned(tubeG([a,b],Y(.0018),false),label+'Zip',trimSpec('zipColor'));}
+    }};
+    if(['chest','four'].includes(pk))pockets(Y(.70),'OuterChestPocket');
+    if(['lower','four','kangaroo'].includes(pk))pockets(hem+Y(.067),'OuterLowerPocket');
+    panels.forEach(p=>p.material.dispose());
+  }
+  if (T && !outerTop && S.topZip && S.topZip !== 'none') {
     // Sample the actual garment, including color-blocked panels and cropped necklines.
     const front = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const panels = parts.filter(part => part.name === 'Top' || part.name === 'TopB')
@@ -1660,7 +1753,7 @@ function buildClothMH(S, res) {
       addSkinned(pull, 'TopZipPull', trimSpec('zipColor'));
     }
   }
-  if (T && S.top !== 'tube' && S.topPocket && S.topPocket !== 'none') {
+  if (T && !outerTop && S.top !== 'tube' && S.topPocket && S.topPocket !== 'none') {
     const sp = { kind: 'cloth', ck: 'topColor', pk: 'topPattern', ck2: 'topColor2', fk: 'topFabric' }, off = T.o * k + 0.0025 * H;
     const mk = (cx, cy, w, h) => (u, v, st) => { const x = cx - w / 2 + w * u, y = cy - h / 2 + h * v, z = zSurf(x, y, true, frontSet, 0.014 * H); return z === null ? null : [x, y, z + off + st * 0.0012 * H]; };
     if (S.topPocket === 'chest') patchOn(mk(0.068 * H, Y(0.700), 0.05 * H, 0.056 * H), 8, 8, 'TopPocket', sp, 'trimColor', [0, 0, 1]);
@@ -3820,6 +3913,34 @@ function wardrobeItemSettings(body, piece) {
   if (piece === 'top') {
     wardrobeFabricControls(body, piece);
     add(body, S_('topSplit', 'Color blocking', [['none', 'None (one color)'], ['raglan', 'Raglan sleeves'], ['yoke', 'Shoulder yoke'], ['hoop', 'Chest band'], ['band', 'Hem band']])); if (state.topSplit !== 'none') add(body, C_('topColorB', 'Second color', PAL.cloth), state, null, null);
+    const outer = ['vest','coat','workcoat','turnout','coverall'].includes(state.top);
+    if(state.top!=='hoodie'){
+      add(body,K_('topHemTint','Custom hem color'),state,null,()=>{done();renderTab();}); if(state.topHemTint)add(body,C_('topHemColor','Hem color',PAL.cloth));
+      if(outer||state.top==='turtle'){
+        if(outer){
+          add(body,S_('topUnder','Underlying shirt',[['none','None'],['tee','T-shirt'],['tank','Tank top']]));
+          if(state.topUnder!=='none')add(body,C_('topUnderColor','Underlying shirt color',PAL.cloth));
+          add(body,S_('topOpening','Front opening',[['closed','Closed'],['partial','Partly open'],['open','Open']]));
+          add(body,S_('topClosure','Fastening',[['auto','Style default'],['zip','Zipper'],['buttons','Buttons'],['snaps','Snaps'],['none','None']]));
+          add(body,S_('topCollar','Collar',[['auto','Style default'],['fold','Folded'],['stand','Standing'],['lapel','Lapel'],['none','None']]));
+        }
+        add(body,R_('topCollarHeight','Collar height',.65,1.45,.05,pct));
+        add(body,R_('topCollarThickness','Collar thickness / fold',.65,1.55,.05,pct));
+        add(body,K_('topCollarTint','Custom collar color'),state,null,()=>{done();renderTab();}); if(state.topCollarTint)add(body,C_('topCollarColor','Collar color',PAL.cloth));
+      }
+      if(outer){
+        add(body,S_('topOuterPocket','Pocket layout',[['auto','Style default / saved pockets'],['none','None'],['chest','Chest'],['lower','Lower'],['four','Chest and lower']]));
+        add(body,S_('topPocketStyle','Pocket style',[['flat','Flat'],['flap','Flap'],['cargo','Cargo'],['zip','Zippered']]));
+        add(body,S_('topPocketSide','Placement',[['both','Both sides'],['left','Left'],['right','Right']]));
+        add(body,R_('topPocketWidth','Pocket width',.65,1.35,.05,pct));add(body,R_('topPocketHeight','Pocket height',.65,1.4,.05,pct));
+        add(body,R_('topPocketX','Pocket horizontal position',-.025,.025,.0025, v=>Math.round(v*1000)+' mm / m'));
+        add(body,R_('topPocketY','Pocket vertical position',-.06,.06,.005,v=>Math.round(v*1000)+' mm / m'));
+        add(body,K_('topPocketTint','Custom pocket color'),state,null,()=>{done();renderTab();});if(state.topPocketTint)add(body,C_('topPocketColor','Pocket color',PAL.cloth));
+        if(state.top==='turnout')add(body,C_('topReflectColor','Reflective stripe color',PAL.cloth));
+        add(body,C_('zipColor','Fastener color',PAL.cloth));add(body,C_('trimColor','Stitching color',PAL.cloth));
+        return;
+      }
+    }
     add(body, S_('topZip', 'Front zipper', [['none', 'None'], ['half', 'Half zip'], ['zip', 'Full zip']]), state, null, () => {
       done();
       if (state.topZip !== 'none') previewGarmentSide('front');
