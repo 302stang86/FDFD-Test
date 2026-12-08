@@ -18,6 +18,8 @@ jobs:
       GODOT_VERSION: 4.7.2
     steps:
       - uses: actions/checkout@v6
+      - name: Validate assembled Character Editor
+        run: node .github/scripts/validate_character_editor.cjs
       - uses: actions/configure-pages@v5
       - name: Install Godot and the Web release template
         shell: bash
