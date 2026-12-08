@@ -6,6 +6,7 @@ const CHARACTER_MODELS := preload("res://character_models.gd")
 const DEV_BOT := preload("res://dev_bot.gd")
 const PAINT_SPLAT := preload("res://paint_splat.gd")
 const LEG_RIG := preload("res://leg_crouch_rig.gd")
+const MENU_DANCE := preload("res://menu_dance.gd")
 const ALLY_COLOR := Color(0.12, 0.56, 1.0, 0.5)
 const ALLY_GLOW := Color(0.04, 0.36, 1.0, 0.22)
 var badge_phase := 0.0
@@ -19,6 +20,7 @@ var ground_speed := 0.0
 var climbing := false
 var action_priority := 0
 var eliminated := false
+var dancing := false
 
 var skin_id := 0
 var model: Node3D
@@ -160,6 +162,27 @@ func play_action(action: String, priority: int, duration := 0.0) -> void:
 	var speed := imported_animation.get_animation(clip).length / duration if duration > 0.0 else 1.0
 	imported_animation.stop(true)
 	imported_animation.play(clip, 0.07, speed)
+
+# Menu only: dance on the spot until stop_dance() hands control back to idle.
+func start_dance() -> void:
+	if imported_animation == null or eliminated:
+		return
+	var clip := MENU_DANCE.clip_for(imported_animation, imported_skeleton)
+	if clip.is_empty():
+		return
+	dancing = true
+	action_priority = 1
+	imported_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	imported_animation.speed_scale = 1.0
+	imported_animation.play(clip, 0.25)
+
+func stop_dance() -> void:
+	if not dancing:
+		return
+	dancing = false
+	action_priority = 0
+	if imported_animation.has_animation(&"FDFD_Idle"):
+		imported_animation.play(&"FDFD_Idle", 0.35)
 
 func play_elimination() -> float:
 	if imported_animation == null:

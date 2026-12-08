@@ -75,6 +75,7 @@ var turntable: Node3D
 var showcase_camera: Camera3D
 var lineup_camera: Camera3D
 var lineup: Dictionary = {}
+var podium_tween: Tween
 var lineup_tween: Tween
 var lineup_revision := 0
 var featured_skin := -1
@@ -762,6 +763,8 @@ func refresh_showcase() -> void:
 		var direction := -signf(lineup_offset(featured_skin))
 		selected_model.position = Vector3(direction * 0.63, 0.0, -0.9)
 		selected_model.scale = Vector3.ONE * 0.84
+	if podium_tween != null and featured_skin != outfits.selected:
+		podium_tween.kill()
 	layout_showcase(featured_skin >= 0)
 	featured_skin = selected
 	fill_showcase_lineup(revision)
@@ -839,6 +842,7 @@ func place_showcase_model(skin: int, animate: bool) -> void:
 	var facing := atan2(direction.x, direction.z)
 	var duration := clampf(offset.length() / 1.48, 0.55, 1.5)
 	var speed := offset.length() / duration
+	figure.stop_dance()
 	figure.process_mode = Node.PROCESS_MODE_INHERIT
 	figure.rotation.y = 0.0
 	figure.update_motion(direction, speed, 0.0)
@@ -853,9 +857,23 @@ func place_showcase_model(skin: int, animate: bool) -> void:
 		figure.update_motion(Vector3(sin(angle), 0, cos(angle)), speed, 1.0 / 60.0)
 		if progress >= 1.0:
 			set_showcase_idle(figure, idle_angle, foreground)
+			if foreground:
+				celebrate_on_podium(figure)
 	, 0.0, 1.0, duration)
 
+# After walking to the podium: wait two seconds, dance for three, then return to idle.
+func celebrate_on_podium(figure: CHARACTER_PREVIEW) -> void:
+	if podium_tween != null:
+		podium_tween.kill()
+	podium_tween = create_tween()
+	podium_tween.tween_interval(2.0)
+	podium_tween.tween_callback(figure.start_dance)
+	podium_tween.tween_interval(3.0)
+	podium_tween.tween_callback(figure.stop_dance)
+
 func set_showcase_idle(figure: CHARACTER_PREVIEW, angle: float, foreground: bool) -> void:
+	if not foreground:
+		figure.stop_dance()
 	figure.rotation.y = angle
 	figure.update_motion(Vector3.BACK, 0.0, 0.0)
 	figure.walk_blend = 0.0
