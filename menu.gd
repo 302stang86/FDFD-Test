@@ -362,6 +362,8 @@ func show_drawer(section: String) -> void:
 	active_drawer = "" if section == active_drawer else section
 	if active_drawer == "Arena":
 		refresh_map_preview()
+	else:
+		release_map_preview()
 	drawer.visible = not active_drawer.is_empty()
 	for key in drawer_views:
 		drawer_views[key].visible = key == active_drawer
@@ -758,6 +760,8 @@ func refresh_showcase() -> void:
 	lineup_revision += 1
 	var revision := lineup_revision
 	var already_present: bool = lineup.has(selected) and lineup[selected].visible
+	if not is_visible_in_tree():
+		return
 	var selected_model := ensure_showcase_model(selected)
 	if featured_skin >= 0 and not already_present:
 		var direction := -signf(lineup_offset(featured_skin))
@@ -772,7 +776,7 @@ func refresh_showcase() -> void:
 func fill_showcase_lineup(revision: int) -> void:
 	for slot in [-1, 1, -2, 2]:
 		await get_tree().process_frame
-		if revision != lineup_revision:
+		if revision != lineup_revision or not is_visible_in_tree():
 			return
 		if absi(slot) > lineup_radius():
 			continue
@@ -803,7 +807,7 @@ func set_showcase_layer(figure: Node3D, layer: int) -> void:
 		mesh.layers = layer
 
 func layout_showcase(animate := false) -> void:
-	if showcase_camera == null or outfits == null or lineup.is_empty():
+	if not is_visible_in_tree() or showcase_camera == null or outfits == null or lineup.is_empty():
 		return
 	var aspect := stage.size.x / maxf(stage.size.y, 1.0)
 	showcase_camera.size = maxf(1.84, 1.12 / maxf(aspect, 0.45))
@@ -811,6 +815,13 @@ func layout_showcase(animate := false) -> void:
 	if lineup_tween != null:
 		lineup_tween.kill()
 	lineup_tween = null
+	# Only keep the figures that can actually be seen on the current stage.
+	for skin in lineup.keys():
+		if absi(lineup_offset(skin)) > lineup_radius():
+			var figure: Node3D = lineup[skin]
+			lineup.erase(skin)
+			figure.free()
+	DEV_BOT.retain_bundled(lineup.keys())
 	for skin in lineup:
 		place_showcase_model(skin, animate)
 	if not animate:
@@ -1066,12 +1077,18 @@ func position_map_preview() -> void:
 	map_preview_camera.look_at(Vector3(0, 2, 0))
 	position_large_map_preview()
 
+func release_map_preview() -> void:
+	close_large_map_preview()
+	if is_instance_valid(map_preview_model):
+		map_preview_model.free()
+	map_preview_model = null
+
 func refresh_map_preview() -> void:
-	if map_preview == null or maps.selected < 0 or active_drawer != "Arena":
+	if not is_visible_in_tree() or map_preview == null or maps.selected < 0 or active_drawer != "Arena":
 		return
 	if is_instance_valid(map_preview_model):
-		map_preview.remove_child(map_preview_model)
-		map_preview_model.queue_free()
+		map_preview_model.free()
+		map_preview_model = null
 	var model = ARENA.instantiate()
 	model.menu_preview = true
 	model.process_mode = Node.PROCESS_MODE_DISABLED
@@ -1154,7 +1171,35 @@ func reload_game() -> void:
 	if update != null:
 		update.reload()
 
+# Menu previews are not required during a match or the map editor.
+# Free their models before instantiating the playable world.
+func release_menu_previews() -> void:
+	lineup_revision += 1
+	if lineup_tween != null:
+		lineup_tween.kill()
+		lineup_tween = null
+	if podium_tween != null:
+		podium_tween.kill()
+		podium_tween = null
+	for figure in lineup.values():
+		if is_instance_valid(figure):
+			figure.free()
+	lineup.clear()
+	featured_skin = -1
+	release_map_preview()
+	DEV_BOT.retain_bundled([])
+
+func restore_menu_previews() -> void:
+	# Let the departing match/editor finish its queued deletion first.
+	await get_tree().process_frame
+	if not is_visible_in_tree() or is_instance_valid(arena) or is_instance_valid(editor):
+		return
+	DEV_BOT.retain_bundled([])
+	refresh_showcase()
+	refresh_map_preview()
+
 func play_match(replacement: DEV_BOT = null) -> void:
+	release_menu_previews()
 	arena = ARENA.instantiate()
 	arena.gameplay_keys = gameplay_keys
 	arena.pointer_settings = pointer_settings
@@ -1187,6 +1232,7 @@ func play_online_match(host: bool, opponent_skin: int, map_layout: Dictionary, a
 		lobby.leave_match()
 		show_info("Online duel", "This published arena could not be loaded.")
 		return
+	release_menu_previews()
 	arena = ARENA.instantiate()
 	arena.gameplay_keys = gameplay_keys
 	arena.pointer_settings = pointer_settings
@@ -1474,11 +1520,13 @@ func return_home() -> void:
 	arena.queue_free()
 	arena = null
 	show()
+	restore_menu_previews()
 
 func open_editor() -> void:
 	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or (OS.has_feature("web") and bool(JavaScriptBridge.eval("matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0"))):
 		show_info("Map editor","Map editing is available on desktop only.")
 		return
+	release_menu_previews()
 	editor = MAP_EDITOR.new()
 	editor.dev_images = can_use_dev()
 	editor.saved_maps = saved_maps.duplicate(true)
@@ -1650,6 +1698,7 @@ func close_editor() -> void:
 		editor = null
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	show()
+	restore_menu_previews()
 
 # Test-play the map being edited. The editor leaves the scene tree while the match runs.
 func test_layout(layout: Dictionary) -> void:
@@ -1676,5 +1725,6 @@ func return_to_editor() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	arena.queue_free()
 	arena = null
+	DEV_BOT.retain_bundled([])
 	add_child(editor)
 	editor.make_current()
