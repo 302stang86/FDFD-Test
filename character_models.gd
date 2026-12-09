@@ -10,14 +10,14 @@ const TEXTURED_OPERATIVES := preload("res://textured_operatives.gd")
 const STAND_HEIGHT := 1.5
 const CROUCH_HEIGHT := 1.0
 const PARTS := ["Torso", "ArmA", "ArmB", "LegA", "LegB"]
-const MODELS: Array[PackedScene] = [
-	preload("res://assets/models/characters/char_army.glb"),
-	preload("res://assets/models/characters/char_ninja.glb"),
-	preload("res://assets/models/characters/char_clown.glb"),
-	preload("res://assets/models/characters/char_firefighter.glb"),
-	preload("res://assets/models/characters/char_police.glb"),
-	preload("res://assets/models/characters/char_bunny.glb"),
-	preload("res://assets/models/characters/char_robot.glb"),
+const MODELS: Array[String] = [
+	"res://assets/models/characters/char_army.glb",
+	"res://assets/models/characters/char_ninja.glb",
+	"res://assets/models/characters/char_clown.glb",
+	"res://assets/models/characters/char_firefighter.glb",
+	"res://assets/models/characters/char_police.glb",
+	"res://assets/models/characters/char_bunny.glb",
+	"res://assets/models/characters/char_robot.glb",
 ]
 # How far (radians) each outfit's legs swing while walking. Long coats swing less.
 const LEG_SWING := [0.5, 0.5, 0.5, 0.5, 0.5, 0.45, 0.45, 0.43, 0.50, 0.51, 0.46, 0.48, 0.40]
@@ -30,7 +30,7 @@ static func make(skin: int) -> Node3D:
 	if skin >= 7:
 		return TEXTURED_OPERATIVES.make(skin - 7)
 	var skin_index := clampi(skin, 0, MODELS.size() - 1)
-	var model := MODELS[skin_index].instantiate()
+	var model := (load(MODELS[skin_index]) as PackedScene).instantiate()
 	add_profile_depth(model, skin_index)
 	if skin == 5:
 		for child in model.find_children("*", "MeshInstance3D", true, false):
