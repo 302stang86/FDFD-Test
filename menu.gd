@@ -40,6 +40,8 @@ var dev_bot: DEV_BOT
 var dev_bot_status := ""
 var dev_save_callback: JavaScriptObject
 var npc_save_callback: JavaScriptObject
+var editor_closed_callback: JavaScriptObject
+var fps_before_editor := 0
 const NPC_PROFILES := preload("res://npc_profiles.gd")
 var frame: VBoxContainer
 var mobile_device := false
@@ -1442,6 +1444,9 @@ func open_character_editor() -> void:
 		npc_save_callback = JavaScriptBridge.create_callback(save_web_npc_profiles)
 		window.fdfdSaveNpcProfiles = npc_save_callback
 		window.fdfdNpcProfiles = JSON.stringify(NPC_PROFILES.load_profiles())
+		editor_closed_callback = JavaScriptBridge.create_callback(resume_after_character_editor)
+		window.fdfdEditorClosed = editor_closed_callback
+		pause_for_character_editor()
 		JavaScriptBridge.eval("""
 			((html) => {
 				const dialog = document.createElement('dialog');
@@ -1471,10 +1476,13 @@ func open_character_editor() -> void:
 						JSON.parse(window.fieldDayRooms.read()).email.toLowerCase() === 'mp1@firedefense.com') {
 					frame.fdfdPublishOperative = (slot, glb) => window.fieldDayRooms.publishOperative(slot, glb);
 				}
+				const editorClosed = window.fdfdEditorClosed;
+				delete window.fdfdEditorClosed;
 				frame.srcdoc = html;
 				dialog.append(close, frame);
 				dialog.addEventListener('close', () => {
 					dialog.remove();
+					editorClosed();
 					document.querySelector('canvas')?.focus();
 				}, { once: true });
 				document.body.append(dialog);
@@ -1492,6 +1500,20 @@ func open_character_editor() -> void:
 	file.close()
 	if save_error != OK or OS.shell_open(ProjectSettings.globalize_path(path)) != OK:
 		show_info("Character Editor", "The editor could not be opened in your browser.")
+
+# Stop the game while the web editor covers it, to leave memory and processing power for the editor.
+func pause_for_character_editor() -> void:
+	release_menu_previews()
+	fps_before_editor = Engine.max_fps
+	Engine.max_fps = 5
+	RenderingServer.render_loop_enabled = false
+	get_tree().paused = true
+
+func resume_after_character_editor(_args: Array) -> void:
+	get_tree().paused = false
+	RenderingServer.render_loop_enabled = true
+	Engine.max_fps = fps_before_editor
+	restore_menu_previews()
 
 func add_dialog_label(parent: Control, value: String) -> Label:
 	var label := Label.new()
