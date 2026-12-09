@@ -132,14 +132,14 @@ jobs:
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Fire Defense Field Day — TEST</title>
+            <title>FDFD Runner</title>
             <script>
               if (/^\/FDFD-Test\/build-[0-9a-f]{12}(?:\/(?:index\.html)?)?$/.test(location.pathname)) {
-                location.replace('/FDFD-Test/?v=$build');
+                location.replace('/FDFD-Runner/?v=$build');
               }
             </script>
           </head>
-          <body><a href="/FDFD-Test/?v=$build">Open the latest Fire Defense Field Day — TEST build</a></body>
+          <body><a href="/FDFD-Runner/?v=$build">Open the latest FDFD Runner</a></body>
           </html>
           EOF
       - uses: actions/upload-pages-artifact@v4

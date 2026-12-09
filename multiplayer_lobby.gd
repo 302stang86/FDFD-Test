@@ -13,19 +13,20 @@ const BROWSER_CLIENT := """
 
 (() => {
   if (window.fieldDayRooms) return;
-  // Only a dedicated test Firebase project may be connected here.
-  const sdk = Promise.resolve().then(async () => {
-    const encoded = document.querySelector('meta[name="field-day-test-firebase"]')?.content;
-    if (!encoded) throw new Error('Test online services are not configured. Solo play remains available.');
-    const config = JSON.parse(atob(encoded));
-    if (!/^fdfd-test(?:-[a-z0-9]+)?$/.test(config.projectId) || config.authDomain !== config.projectId + '.firebaseapp.com' || !config.apiKey || !config.appId) {
-      throw new Error('Only a dedicated FDFD test Firebase project is permitted.');
-    }
-    const base = 'https://www.gstatic.com/firebasejs/11.10.0/firebase-';
-    const [appSDK, a, f] = await Promise.all(['app', 'auth', 'firestore'].map(name => import(base + name + '.js')));
-    const app = appSDK.initializeApp(config, 'field-day-test');
-    return { a, f, auth: a.getAuth(app), db: f.getFirestore(app) };
-  });
+  const config = {
+  apiKey: "AIzaSyAmmAnbo0GlCxIJOeN-UkPUBCvr3bhEcsE",
+  authDomain: "castle-world-19db7.firebaseapp.com",
+  projectId: "castle-world-19db7",
+  storageBucket: "castle-world-19db7.firebasestorage.app",
+  messagingSenderId: "732416862128",
+  appId: "1:732416862128:web:6f30d8de3a1e6a30981875"
+};
+  const base = 'https://www.gstatic.com/firebasejs/11.10.0/firebase-';
+  const sdk = Promise.all(['app', 'auth', 'firestore'].map(name => import(base + name + '.js')))
+    .then(([appSDK, a, f]) => {
+      const app = appSDK.initializeApp(config, 'field-day');
+      return { a, f, auth: a.getAuth(app), db: f.getFirestore(app) };
+    });
   sdk.catch(() => {});
   const state = { busy: false, status: 'Sign in to create or join a room.', email: '', code: '', mode: '', phase: '', guest: false, host: false, mine: 0, other: -1, ready: false, otherReady: false, connected: false };
   let active = null;
@@ -443,7 +444,7 @@ const BROWSER_CLIENT := """
   sdk.then(({ a, auth }) => a.onAuthStateChanged(auth, user => {
     state.email = user?.email || '';
     if (!state.busy && !active) state.status = user ? 'Signed in. Create or join a room.' : 'Sign in to create or join a room.';
-  })).catch(() => { state.status = 'Test online services are not configured. Solo play remains available.'; });
+  })).catch(() => { state.status = 'Could not load Firebase. Check your connection.'; });
 })();
 """
 

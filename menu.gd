@@ -346,7 +346,7 @@ func update_menu_layout() -> void:
 	frame.size = size / factor
 
 func can_use_dev() -> bool:
-	return (ProjectSettings.get_setting("fdfd/guest_dev_tools", false) == true and ProjectSettings.get_setting("application/config/name") == "Fire Defense Field Day Test") or cheats_unlocked or signed_in_email.sha256_text() == DEV_ACCOUNT_EMAIL_HASH
+	return (ProjectSettings.get_setting("fdfd/guest_dev_tools", false) == true and ProjectSettings.get_setting("application/config/name") == "FDFD Runner") or cheats_unlocked or signed_in_email.sha256_text() == DEV_ACCOUNT_EMAIL_HASH
 
 func update_dev_access() -> void:
 	dev_button.visible = can_use_dev()
