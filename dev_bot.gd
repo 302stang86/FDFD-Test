@@ -152,6 +152,19 @@ static func enable_hair_vertex_colors(model: Node) -> void:
 			var material := source.duplicate() as BaseMaterial3D
 			material.vertex_color_use_as_albedo = true
 			material.vertex_color_is_srgb = false
+			if node_name.begins_with("HairCards"):
+				material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				material.alpha_scissor_threshold = 0.45
+				material.cull_mode = BaseMaterial3D.CULL_DISABLED
+				material.roughness = 0.63
+				material.metallic = 0.0
+				material.anisotropy_enabled = true
+				material.anisotropy = 0.6
+				# Subsurface scattering is not supported by the web GL
+				# Compatibility renderer; keep the web material lightweight.
+				if RenderingServer.get_current_rendering_method() == "forward_plus":
+					material.subsurf_scatter_enabled = true
+					material.subsurf_scatter_strength = 0.2
 			mesh.set_surface_override_material(surface, material)
 
 func save_glb(bytes: PackedByteArray) -> String:
