@@ -47,6 +47,7 @@ func setup(skin: int, allied: bool, replacement: DEV_BOT = null) -> void:
 		imported.scale *= CHARACTER_MODELS.STAND_HEIGHT / replacement.height
 		imported_animation = imported.find_children("*", "AnimationPlayer", true, false)[0]
 		imported_skeleton = imported.find_children("*", "Skeleton3D", true, false)[0]
+		install_hair_springs(imported_skeleton, replacement.height)
 		imported_animation.animation_finished.connect(func(_clip: StringName): action_priority = 0)
 		update_imported_motion()
 		imported_animation.advance(0.0)
@@ -76,6 +77,47 @@ func setup(skin: int, allied: bool, replacement: DEV_BOT = null) -> void:
 		ally_badge.no_depth_test = false
 		add_child(ally_badge)
 	refresh()
+
+# Optional auxiliary chains are present only on newly exported flowing hair.
+# Legacy models and fixed short styles incur no spring simulation cost.
+static func install_hair_springs(rig: Skeleton3D, height: float) -> void:
+	if rig == null or rig.find_bone("Hair_Side_L_1") < 0:
+		return
+	var simulator := SpringBoneSimulator3D.new()
+	simulator.name = "HairSprings"
+	rig.add_child(simulator)
+	var collars := ["Neck", "Chest", "UpperArm_L", "UpperArm_R"]
+	for bone_name in collars:
+		if rig.find_bone(bone_name) < 0:
+			continue
+		var capsule := SpringBoneCollisionCapsule3D.new()
+		capsule.name = "HairCollision_" + bone_name
+		simulator.add_child(capsule)
+		capsule.bone_name = bone_name
+		if bone_name == "Chest":
+			capsule.radius = height * 0.060
+			capsule.height = height * 0.16
+			capsule.set_position_offset(Vector3(0, height * 0.025, 0))
+		elif bone_name == "Neck":
+			capsule.radius = height * 0.032
+			capsule.height = height * 0.085
+		else:
+			capsule.radius = height * 0.030
+			capsule.height = height * 0.13
+			var side := 1.0 if bone_name.ends_with("_L") else -1.0
+			capsule.set_position_offset(Vector3(side * height * 0.025, 0, 0))
+			capsule.set_rotation_offset(Quaternion(Vector3.BACK, side * PI * 0.5))
+	var roots := ["Hair_Side_L", "Hair_Side_R", "Hair_Back_L", "Hair_Back_R"]
+	simulator.set_setting_count(roots.size())
+	for i in roots.size():
+		simulator.set_root_bone_name(i, roots[i] + "_1")
+		simulator.set_end_bone_name(i, roots[i] + "_4")
+		simulator.set_radius(i, height * 0.004)
+		simulator.set_stiffness(i, 0.55)
+		simulator.set_drag(i, 0.7)
+		simulator.set_gravity(i, 0.15)
+		simulator.set_gravity_direction(i, Vector3.DOWN)
+		simulator.set_enable_all_child_collisions(i, true)
 
 func set_crouching(enabled: bool) -> void:
 	if crouching == enabled:
