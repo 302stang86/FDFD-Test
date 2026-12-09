@@ -24,6 +24,13 @@ const LOOPS := ["Idle", "Walk", "Run", "Crouch", "CrouchWalk", "Climb"]
 
 static var bundled_models: Dictionary = {}
 
+# Instantiated models hold their own mesh and material references. This
+# cache only keeps reusable roster scenes, not saved custom replacements.
+static func retain_bundled(keep: Array) -> void:
+	for skin in bundled_models.keys():
+		if not keep.has(skin):
+			bundled_models.erase(skin)
+
 var scene: PackedScene
 var slot := SLOT
 var personality := SLOT
@@ -36,7 +43,10 @@ static func bundled(skin: int = SLOT):
 		var candidate := new()
 		var path := BUNDLED_FILE if skin == SLOT else "res://assets/models/roster/%d.glb.gz" % skin
 		var compressed := FileAccess.get_file_as_bytes(path)
-		var error := candidate.import_glb(compressed.decompress_dynamic(MAX_BYTES, FileAccess.COMPRESSION_GZIP), false)
+		var unpacked := compressed.decompress_dynamic(MAX_BYTES, FileAccess.COMPRESSION_GZIP)
+		compressed = PackedByteArray()
+		var error := candidate.import_glb(unpacked, false)
+		unpacked = PackedByteArray()
 		bundled_models[skin] = candidate if error.is_empty() and candidate.slot == skin else null
 		if bundled_models[skin] == null:
 			push_warning("Default model could not be loaded for %s: %s" % [ROSTER.profile(skin)[0], error])
